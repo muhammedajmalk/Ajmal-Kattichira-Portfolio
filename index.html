@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 
@@ -56,7 +56,6 @@
             Hi, I'm <span class="name-highlight">Ajmal Kattichira</span>
           </h1>
           <div class="hero-role">
-            <span>Specialized in&nbsp;</span>
             <span class="typing-text" id="typing-text"></span>
           </div>
           <p class="hero-bio">
@@ -87,7 +86,7 @@
 
         <div class="hero-visual">
           <div class="avatar-wrapper">
-            <img src="assets/hero_avatar.jpg" alt="Ajmal Kattichira - Software Engineer" class="avatar-img">
+            <img src="assets/My_Photo_Potriet.jpg" alt="Ajmal Kattichira - Software Engineer" class="avatar-img">
             
             <div class="floating-card card-py">
               <i class="fa-brands fa-python"></i>
@@ -254,7 +253,7 @@
           </div>
         </div>
 
-        <!-- Category 3: Backend Development -->
+        <!-- Category 3: Backend Engineering -->
         <div class="skill-category-card">
           <div class="category-header">
             <div class="category-icon">
@@ -310,80 +309,74 @@
     <div class="container">
       <div class="section-header">
         <span class="section-subtitle">03. Portfolio Showcase</span>
-        <h2 class="section-title">Featured <span>Projects</span></h2>
-        <p class="section-description">A selection of backend systems, web applications, and APIs I've engineered.</p>
+        <h2 class="section-title">Featured <span>Project</span></h2>
+        <p class="section-description">A modern digital platform engineered for end-to-end event registration, QR ticketing, and real-time alumni management.</p>
       </div>
 
       <div class="project-filters">
         <button class="filter-btn active" data-filter="all">All Projects</button>
         <button class="filter-btn" data-filter="backend">Backend &amp; APIs</button>
-        <button class="filter-btn" data-filter="fullstack">Full-Stack Django</button>
-        <button class="filter-btn" data-filter="analytics">Data &amp; Tools</button>
       </div>
 
       <div class="projects-grid">
-        <!-- Project 1 -->
-        <div class="project-card" data-category="backend">
+        <!-- Single Featured & Listed Project: Anwar Alumni Conclave 2026 -->
+        <div class="project-card featured-project-card" data-category="backend">
           <div class="project-img-wrapper">
-            <img src="assets/project_api.jpg" alt="E-Commerce REST API Engine" class="project-img">
+            <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026 — Alumni Registration & Event Management Platform" class="project-img">
+            <span class="featured-badge"><i class="fa-solid fa-star"></i> Featured Project</span>
             <div class="project-overlay">
-              <button class="icon-btn open-modal" data-modal="modal-1"><i class="fa-solid fa-eye"></i></button>
-              <a href="https://github.com" target="_blank" class="icon-btn"><i class="fa-brands fa-github"></i></a>
+              <button class="icon-btn open-modal" data-modal="modal-1" aria-label="View Project Details"><i class="fa-solid fa-eye"></i></button>
+              <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Open Live Website"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
             </div>
           </div>
           <div class="project-content">
-            <div class="project-category">Backend &amp; APIs</div>
-            <h3 class="project-title">E-Commerce REST API Engine</h3>
-            <p class="project-desc">High-speed JWT-authenticated API suite for inventory, order processing, and payment webhooks built with Django REST Framework.</p>
-            <div class="project-tech">
-              <span class="tech-tag">Python</span>
-              <span class="tech-tag">Django REST</span>
-              <span class="tech-tag">PostgreSQL</span>
-              <span class="tech-tag">JWT</span>
-            </div>
-          </div>
-        </div>
+            <div class="project-category">Featured Project &bull; Backend &amp; API Integration</div>
+            <h3 class="project-title">Anwar Alumni Conclave 2026</h3>
+            <h4 class="project-subtitle">Anwar Alumni Conclave 2026 — Alumni Registration &amp; Event Management Platform</h4>
+            <p class="project-desc">
+              A modern digital platform designed to manage an alumni conclave from registration to event-day check-in. The platform combines registration management, QR-based digital tickets, WhatsApp communication, alumni database management, and real-time attendance tracking into one centralized system.
+            </p>
+            <p class="project-desc">
+              A comprehensive alumni conclave platform built to simplify alumni registration, digital ticket generation, WhatsApp communication, attendance tracking, and event management through a centralized dashboard.
+            </p>
 
-        <!-- Project 2 -->
-        <div class="project-card" data-category="fullstack">
-          <div class="project-img-wrapper">
-            <img src="assets/project_task.jpg" alt="Task Workflow Management System" class="project-img">
-            <div class="project-overlay">
-              <button class="icon-btn open-modal" data-modal="modal-2"><i class="fa-solid fa-eye"></i></button>
-              <a href="https://github.com" target="_blank" class="icon-btn"><i class="fa-brands fa-github"></i></a>
+            <div class="project-features-box">
+              <h5 class="project-features-heading"><i class="fa-solid fa-list-check"></i> Key Platform Features</h5>
+              <ul class="project-features-grid">
+                <li><i class="fa-solid fa-circle-check"></i> Online alumni registration</li>
+                <li><i class="fa-solid fa-circle-check"></i> Batch-wise student database management</li>
+                <li><i class="fa-solid fa-circle-check"></i> Digital QR ticket generation</li>
+                <li><i class="fa-solid fa-circle-check"></i> QR-based event check-in and ticket verification</li>
+                <li><i class="fa-solid fa-circle-check"></i> Real-time attendance tracking</li>
+                <li><i class="fa-solid fa-circle-check"></i> Checked-in participants automatically prioritized in the list</li>
+                <li><i class="fa-solid fa-circle-check"></i> Admin dashboard with registration statistics</li>
+                <li><i class="fa-solid fa-circle-check"></i> Batch-wise registration reports</li>
+                <li><i class="fa-solid fa-circle-check"></i> Pending registration tracking</li>
+                <li><i class="fa-solid fa-circle-check"></i> WhatsApp confirmation and communication integration</li>
+                <li><i class="fa-solid fa-circle-check"></i> Excel/CSV export functionality</li>
+                <li><i class="fa-solid fa-circle-check"></i> Student record editing and management</li>
+                <li><i class="fa-solid fa-circle-check"></i> Responsive user interface</li>
+                <li><i class="fa-solid fa-circle-check"></i> Cloud deployment</li>
+              </ul>
             </div>
-          </div>
-          <div class="project-content">
-            <div class="project-category">Full-Stack Django</div>
-            <h3 class="project-title">Task Workflow Management Platform</h3>
-            <p class="project-desc">Real-time collaborative workspace with task boards, automated email triggers, role-based access control, and dynamic dashboards.</p>
-            <div class="project-tech">
-              <span class="tech-tag">Django</span>
-              <span class="tech-tag">JavaScript</span>
-              <span class="tech-tag">Redis</span>
-              <span class="tech-tag">Celery</span>
-            </div>
-          </div>
-        </div>
 
-        <!-- Project 3 -->
-        <div class="project-card" data-category="analytics">
-          <div class="project-img-wrapper">
-            <img src="assets/project_analytics.jpg" alt="Data Visualization Engine" class="project-img">
-            <div class="project-overlay">
-              <button class="icon-btn open-modal" data-modal="modal-3"><i class="fa-solid fa-eye"></i></button>
-              <a href="https://github.com" target="_blank" class="icon-btn"><i class="fa-brands fa-github"></i></a>
-            </div>
-          </div>
-          <div class="project-content">
-            <div class="project-category">Data &amp; Tools</div>
-            <h3 class="project-title">Analytics &amp; Metrics Dashboard</h3>
-            <p class="project-desc">Real-time server metrics aggregator and database query inspector built for monitoring Python application performance.</p>
             <div class="project-tech">
-              <span class="tech-tag">Python</span>
-              <span class="tech-tag">Django</span>
-              <span class="tech-tag">Chart.js</span>
-              <span class="tech-tag">SQL</span>
+              <span class="tech-tag">Frontend</span>
+              <span class="tech-tag">API Integration</span>
+              <span class="tech-tag">QR Code</span>
+              <span class="tech-tag">Dashboard</span>
+              <span class="tech-tag">Database Management</span>
+              <span class="tech-tag">WhatsApp Integration</span>
+              <span class="tech-tag">Vercel Deployment</span>
+            </div>
+
+            <div class="project-actions">
+              <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+                Visit Live Website <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </a>
+              <button type="button" class="btn btn-outline open-modal" data-modal="modal-1">
+                Project Overview <i class="fa-solid fa-expand"></i>
+              </button>
             </div>
           </div>
         </div>
@@ -505,33 +498,31 @@
         </div>
 
         <div class="contact-form-card">
-          <form id="contact-form" action="https://docs.google.com/forms/u/0/d/e/1FAIpQLSc-um5Ny7plgtqv-rvM0h2c0QBNSrct-OFR4bSQWiG0TwgLNQ/formResponse" method="POST" target="hidden-iframe">
+          <form id="contact-form">
             <div class="form-group">
               <label for="name" class="form-label">Your Full Name</label>
-              <input type="text" id="name" name="entry.34638948" class="form-input" placeholder="e.g. John Doe" required>
+              <input type="text" id="name" class="form-input" placeholder="e.g. John Doe" required>
             </div>
 
             <div class="form-group">
               <label for="email" class="form-label">Your Email Address</label>
-              <input type="email" id="email" name="entry.659731659" class="form-input" placeholder="e.g. john@example.com" required>
+              <input type="email" id="email" class="form-input" placeholder="e.g. john@example.com" required>
             </div>
 
             <div class="form-group">
               <label for="subject" class="form-label">Subject</label>
-              <input type="text" id="subject" name="entry.1714814476" class="form-input" placeholder="Project Inquiry / Job Opportunity" required>
+              <input type="text" id="subject" class="form-input" placeholder="Project Inquiry / Job Opportunity" required>
             </div>
 
             <div class="form-group">
               <label for="message" class="form-label">Your Message</label>
-              <textarea id="message" name="entry.329366936" class="form-textarea" placeholder="Tell me about your project, timeline, and requirements..." required></textarea>
+              <textarea id="message" class="form-textarea" placeholder="Tell me about your project, timeline, and requirements..." required></textarea>
             </div>
 
-            <button type="submit" class="btn btn-primary" style="width: 100%;" id="submit-btn">
+            <button type="submit" class="btn btn-primary" style="width: 100%;">
               Send Message <i class="fa-solid fa-paper-plane"></i>
             </button>
           </form>
-          <!-- Hidden iframe absorbs the Google Forms redirect -->
-          <iframe name="hidden-iframe" style="display:none;"></iframe>
         </div>
       </div>
     </div>
@@ -551,48 +542,46 @@
     </div>
   </footer>
 
-  <!-- PROJECT MODALS -->
+  <!-- PROJECT MODAL -->
   <div class="modal-overlay" id="modal-1">
     <div class="modal-box">
-      <button class="modal-close" data-close="modal-1"><i class="fa-solid fa-xmark"></i></button>
-      <h3 class="project-title" style="margin-bottom: 0.5rem;">E-Commerce REST API Engine</h3>
-      <p class="project-category">Python / Django REST Framework / PostgreSQL</p>
-      <img src="assets/project_api.jpg" alt="API Engine" style="border-radius: 12px; margin: 1.25rem 0; width: 100%;">
+      <button class="modal-close" data-close="modal-1" aria-label="Close Modal"><i class="fa-solid fa-xmark"></i></button>
+      <p class="project-category">Featured Project &bull; Anwar Alumni Conclave 2026</p>
+      <h3 class="project-title" style="margin-bottom: 0.5rem;">Anwar Alumni Conclave 2026 — Alumni Registration &amp; Event Management Platform</h3>
+      <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026 Homepage" style="border-radius: 12px; margin: 1.25rem 0; width: 100%; border: 1px solid var(--border-color);">
       <p style="color: var(--text-muted); margin-bottom: 1rem;">
-        This backend system provides a complete RESTful interface for scalable e-commerce portals. Key features include JWT token authentication, rate limiting, automated order processing, and PostgreSQL database optimization.
+        A comprehensive alumni conclave platform built to simplify alumni registration, digital ticket generation, WhatsApp communication, attendance tracking, and event management through a centralized dashboard.
       </p>
-      <a href="https://github.com" target="_blank" class="btn btn-primary">
-        View Code on GitHub <i class="fa-brands fa-github"></i>
-      </a>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="modal-2">
-    <div class="modal-box">
-      <button class="modal-close" data-close="modal-2"><i class="fa-solid fa-xmark"></i></button>
-      <h3 class="project-title" style="margin-bottom: 0.5rem;">Task Workflow Management Platform</h3>
-      <p class="project-category">Django / Celery / Redis / JavaScript</p>
-      <img src="assets/project_task.jpg" alt="Task App" style="border-radius: 12px; margin: 1.25rem 0; width: 100%;">
-      <p style="color: var(--text-muted); margin-bottom: 1rem;">
-        A real-time project collaboration tool featuring Kanban boards, background task processing via Celery and Redis, automated email notifications, and detailed activity logs.
-      </p>
-      <a href="https://github.com" target="_blank" class="btn btn-primary">
-        View Code on GitHub <i class="fa-brands fa-github"></i>
-      </a>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="modal-3">
-    <div class="modal-box">
-      <button class="modal-close" data-close="modal-3"><i class="fa-solid fa-xmark"></i></button>
-      <h3 class="project-title" style="margin-bottom: 0.5rem;">Analytics &amp; Metrics Dashboard</h3>
-      <p class="project-category">Python / Django / Chart.js</p>
-      <img src="assets/project_analytics.jpg" alt="Analytics" style="border-radius: 12px; margin: 1.25rem 0; width: 100%;">
-      <p style="color: var(--text-muted); margin-bottom: 1rem;">
-        Custom telemetry and metrics dashboard designed to aggregate application health, database queries per second, and error rate telemetry for Django servers.
-      </p>
-      <a href="https://github.com" target="_blank" class="btn btn-primary">
-        View Code on GitHub <i class="fa-brands fa-github"></i>
+      <div class="project-features-box" style="margin-bottom: 1.25rem;">
+        <h5 class="project-features-heading"><i class="fa-solid fa-list-check"></i> Highlighted Capabilities</h5>
+        <ul class="project-features-grid">
+          <li><i class="fa-solid fa-circle-check"></i> Online alumni registration</li>
+          <li><i class="fa-solid fa-circle-check"></i> Batch-wise student database management</li>
+          <li><i class="fa-solid fa-circle-check"></i> Digital QR ticket generation</li>
+          <li><i class="fa-solid fa-circle-check"></i> QR-based event check-in and ticket verification</li>
+          <li><i class="fa-solid fa-circle-check"></i> Real-time attendance tracking</li>
+          <li><i class="fa-solid fa-circle-check"></i> Checked-in participants automatically prioritized in the list</li>
+          <li><i class="fa-solid fa-circle-check"></i> Admin dashboard with registration statistics</li>
+          <li><i class="fa-solid fa-circle-check"></i> Batch-wise registration reports</li>
+          <li><i class="fa-solid fa-circle-check"></i> Pending registration tracking</li>
+          <li><i class="fa-solid fa-circle-check"></i> WhatsApp confirmation and communication integration</li>
+          <li><i class="fa-solid fa-circle-check"></i> Excel/CSV export functionality</li>
+          <li><i class="fa-solid fa-circle-check"></i> Student record editing and management</li>
+          <li><i class="fa-solid fa-circle-check"></i> Responsive user interface</li>
+          <li><i class="fa-solid fa-circle-check"></i> Cloud deployment</li>
+        </ul>
+      </div>
+      <div class="project-tech" style="margin-bottom: 1.5rem;">
+        <span class="tech-tag">Frontend</span>
+        <span class="tech-tag">API Integration</span>
+        <span class="tech-tag">QR Code</span>
+        <span class="tech-tag">Dashboard</span>
+        <span class="tech-tag">Database Management</span>
+        <span class="tech-tag">WhatsApp Integration</span>
+        <span class="tech-tag">Vercel Deployment</span>
+      </div>
+      <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+        Visit Live Website <i class="fa-solid fa-arrow-up-right-from-square"></i>
       </a>
     </div>
   </div>
@@ -606,25 +595,7 @@
     </div>
   </div>
 
-  <!-- CONTACT CONFIRMATION POPUP -->
-  <div class="confirm-overlay" id="confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-    <div class="confirm-popup">
-      <div class="confirm-icon-wrap">
-        <div class="confirm-ring"></div>
-        <i class="fa-solid fa-paper-plane confirm-icon"></i>
-      </div>
-      <h3 class="confirm-title" id="confirm-title">Message Sent! 🎉</h3>
-      <p class="confirm-text">
-        Thank you for reaching out, <strong id="confirm-name"></strong>.<br>
-        I've received your message and will get back to you as soon as possible.
-      </p>
-      <button class="btn btn-primary confirm-close-btn" id="confirm-close">
-        Awesome, Got it! <i class="fa-solid fa-thumbs-up"></i>
-      </button>
-    </div>
-  </div>
-
   <!-- JavaScript -->
-  <script src="main.js"></script>
+  <script src="main.js?v=2"></script>
 </body>
 </html>

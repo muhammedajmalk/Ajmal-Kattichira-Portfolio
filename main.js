@@ -164,55 +164,35 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 6. CONTACT FORM SUBMISSION — Posts to Google Forms via hidden iframe
-  const contactForm = document.getElementById('contact-form');
-  const toast = document.getElementById('toast');
-  const formSuccess = document.getElementById('form-success');
-  const submitBtn = document.getElementById('submit-btn');
-  const confirmOverlay = document.getElementById('confirm-overlay');
-  const confirmClose = document.getElementById('confirm-close');
-  const confirmNameEl = document.getElementById('confirm-name');
-
-  // Open confirmation popup
-  function showConfirmPopup(name) {
-    if (confirmNameEl) confirmNameEl.textContent = name || 'there';
-    if (confirmOverlay) confirmOverlay.classList.add('active');
-    document.body.style.overflow = 'hidden';
-  }
-
-  // Close confirmation popup
-  function closeConfirmPopup() {
-    if (confirmOverlay) confirmOverlay.classList.remove('active');
-    document.body.style.overflow = '';
-  }
-
-  if (confirmClose) confirmClose.addEventListener('click', closeConfirmPopup);
-
-  // Close on backdrop click
-  if (confirmOverlay) {
-    confirmOverlay.addEventListener('click', (e) => {
-      if (e.target === confirmOverlay) closeConfirmPopup();
-    });
-  }
-
-  // Close on Escape key
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeConfirmPopup();
+    if (e.key === 'Escape') {
+      modalOverlays.forEach(overlay => {
+        if (overlay.classList.contains('active')) {
+          overlay.classList.remove('active');
+          document.body.style.overflow = 'auto';
+        }
+      });
+    }
   });
 
-  if (contactForm) {
-    // Subject now has its own Google Form field (entry.1714814476) — no workarounds needed
-    contactForm.addEventListener('submit', () => {
-      const nameInput = document.getElementById('name');
-      const submittedName = nameInput ? nameInput.value.trim() : '';
+  // 6. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
+  const contactForm = document.getElementById('contact-form');
+  const toast = document.getElementById('toast');
 
-      // After a short delay (iframe load), show confirmation popup
-      setTimeout(() => {
-        contactForm.reset();
-        showConfirmPopup(submittedName);
-      }, 1000);
+  if (contactForm) {
+    contactForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      // Show feedback toast
+      if (toast) {
+        toast.classList.add('show');
+        setTimeout(() => {
+          toast.classList.remove('show');
+        }, 4000);
+      }
+
+      contactForm.reset();
     });
   }
-
 
 });
