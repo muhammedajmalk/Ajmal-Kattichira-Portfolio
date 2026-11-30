@@ -8,6 +8,12 @@
   <meta name="author" content="Ajmal Kattichira">
   <title>Ajmal Kattichira | Software Engineer & Python Django Specialist</title>
 
+  <!-- Favicon (Browser Tab Profile Photo) -->
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=4">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png?v=4">
+  <link rel="shortcut icon" href="favicon.ico?v=4" type="image/x-icon">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=4">
+
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,7 +23,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 
@@ -322,61 +328,69 @@
         <!-- Single Featured & Listed Project: Anwar Alumni Conclave 2026 -->
         <div class="project-card featured-project-card" data-category="backend">
           <div class="project-img-wrapper">
-            <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026 — Alumni Registration & Event Management Platform" class="project-img">
-            <span class="featured-badge"><i class="fa-solid fa-star"></i> Featured Project</span>
+            <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026" class="project-img">
             <div class="project-overlay">
-              <button class="icon-btn open-modal" data-modal="modal-1" aria-label="View Project Details"><i class="fa-solid fa-eye"></i></button>
-              <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Open Live Website"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <button type="button" class="icon-btn toggle-overview-trigger" aria-label="Toggle Project Overview"><i class="fa-solid fa-eye"></i></button>
+              <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Visit Live Website"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
             </div>
           </div>
+
           <div class="project-content">
             <div class="project-category">Featured Project &bull; Backend &amp; API Integration</div>
             <h3 class="project-title">Anwar Alumni Conclave 2026</h3>
-            <h4 class="project-subtitle">Anwar Alumni Conclave 2026 — Alumni Registration &amp; Event Management Platform</h4>
-            <p class="project-desc">
-              A modern digital platform designed to manage an alumni conclave from registration to event-day check-in. The platform combines registration management, QR-based digital tickets, WhatsApp communication, alumni database management, and real-time attendance tracking into one centralized system.
-            </p>
-            <p class="project-desc">
-              A comprehensive alumni conclave platform built to simplify alumni registration, digital ticket generation, WhatsApp communication, attendance tracking, and event management through a centralized dashboard.
-            </p>
-
-            <div class="project-features-box">
-              <h5 class="project-features-heading"><i class="fa-solid fa-list-check"></i> Key Platform Features</h5>
-              <ul class="project-features-grid">
-                <li><i class="fa-solid fa-circle-check"></i> Online alumni registration</li>
-                <li><i class="fa-solid fa-circle-check"></i> Batch-wise student database management</li>
-                <li><i class="fa-solid fa-circle-check"></i> Digital QR ticket generation</li>
-                <li><i class="fa-solid fa-circle-check"></i> QR-based event check-in and ticket verification</li>
-                <li><i class="fa-solid fa-circle-check"></i> Real-time attendance tracking</li>
-                <li><i class="fa-solid fa-circle-check"></i> Checked-in participants automatically prioritized in the list</li>
-                <li><i class="fa-solid fa-circle-check"></i> Admin dashboard with registration statistics</li>
-                <li><i class="fa-solid fa-circle-check"></i> Batch-wise registration reports</li>
-                <li><i class="fa-solid fa-circle-check"></i> Pending registration tracking</li>
-                <li><i class="fa-solid fa-circle-check"></i> WhatsApp confirmation and communication integration</li>
-                <li><i class="fa-solid fa-circle-check"></i> Excel/CSV export functionality</li>
-                <li><i class="fa-solid fa-circle-check"></i> Student record editing and management</li>
-                <li><i class="fa-solid fa-circle-check"></i> Responsive user interface</li>
-                <li><i class="fa-solid fa-circle-check"></i> Cloud deployment</li>
-              </ul>
-            </div>
 
             <div class="project-tech">
               <span class="tech-tag">Frontend</span>
-              <span class="tech-tag">API Integration</span>
-              <span class="tech-tag">QR Code</span>
-              <span class="tech-tag">Dashboard</span>
-              <span class="tech-tag">Database Management</span>
               <span class="tech-tag">WhatsApp Integration</span>
-              <span class="tech-tag">Vercel Deployment</span>
+              <span class="tech-tag">QR Code</span>
             </div>
 
             <div class="project-actions">
               <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-                Visit Live Website <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                Visit Live Website &#8599;
               </a>
-              <button type="button" class="btn btn-outline open-modal" data-modal="modal-1">
-                Project Overview <i class="fa-solid fa-expand"></i>
+              <button type="button" class="btn btn-outline" id="toggle-overview-btn" aria-expanded="false" aria-controls="project-overview-panel">
+                <span class="btn-label">Project Overview</span> <i class="fa-solid fa-chevron-down overview-chevron"></i>
               </button>
+            </div>
+
+            <!-- Expandable Project Overview Panel (Hidden by Default) -->
+            <div class="project-overview-wrapper" id="project-overview-panel" aria-hidden="true">
+              <div class="project-overview-inner">
+                <div class="project-overview-content">
+                  <div class="overview-section">
+                    <h4 class="overview-heading">Description</h4>
+                    <p class="project-desc">
+                      Anwar Alumni Conclave 2026 is a digital platform designed to simplify alumni registration and event management. It provides a streamlined registration experience, digital QR tickets, WhatsApp integration, and an efficient event-day check-in system.
+                    </p>
+                  </div>
+
+                  <div class="project-features-box">
+                    <h4 class="project-features-heading"><i class="fa-solid fa-list-check"></i> Key Platform Features</h4>
+                    <ul class="project-features-grid">
+                      <li><i class="fa-solid fa-circle-check"></i> Online Alumni Registration</li>
+                      <li><i class="fa-solid fa-circle-check"></i> QR-Based Digital Tickets</li>
+                      <li><i class="fa-solid fa-circle-check"></i> QR Ticket Verification</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Event Check-in System</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Real-Time Attendance Tracking</li>
+                      <li><i class="fa-solid fa-circle-check"></i> WhatsApp Integration</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Alumni Database Management</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Admin Dashboard</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Batch-Wise Registration Management</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Registration Reports</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Excel Export</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Responsive Design</li>
+                      <li><i class="fa-solid fa-circle-check"></i> Cloud Deployment</li>
+                    </ul>
+                  </div>
+
+                  <div class="overview-footer">
+                    <button type="button" class="btn btn-outline btn-sm" id="close-overview-btn">
+                      Show Less <i class="fa-solid fa-chevron-up"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -542,50 +556,6 @@
     </div>
   </footer>
 
-  <!-- PROJECT MODAL -->
-  <div class="modal-overlay" id="modal-1">
-    <div class="modal-box">
-      <button class="modal-close" data-close="modal-1" aria-label="Close Modal"><i class="fa-solid fa-xmark"></i></button>
-      <p class="project-category">Featured Project &bull; Anwar Alumni Conclave 2026</p>
-      <h3 class="project-title" style="margin-bottom: 0.5rem;">Anwar Alumni Conclave 2026 — Alumni Registration &amp; Event Management Platform</h3>
-      <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026 Homepage" style="border-radius: 12px; margin: 1.25rem 0; width: 100%; border: 1px solid var(--border-color);">
-      <p style="color: var(--text-muted); margin-bottom: 1rem;">
-        A comprehensive alumni conclave platform built to simplify alumni registration, digital ticket generation, WhatsApp communication, attendance tracking, and event management through a centralized dashboard.
-      </p>
-      <div class="project-features-box" style="margin-bottom: 1.25rem;">
-        <h5 class="project-features-heading"><i class="fa-solid fa-list-check"></i> Highlighted Capabilities</h5>
-        <ul class="project-features-grid">
-          <li><i class="fa-solid fa-circle-check"></i> Online alumni registration</li>
-          <li><i class="fa-solid fa-circle-check"></i> Batch-wise student database management</li>
-          <li><i class="fa-solid fa-circle-check"></i> Digital QR ticket generation</li>
-          <li><i class="fa-solid fa-circle-check"></i> QR-based event check-in and ticket verification</li>
-          <li><i class="fa-solid fa-circle-check"></i> Real-time attendance tracking</li>
-          <li><i class="fa-solid fa-circle-check"></i> Checked-in participants automatically prioritized in the list</li>
-          <li><i class="fa-solid fa-circle-check"></i> Admin dashboard with registration statistics</li>
-          <li><i class="fa-solid fa-circle-check"></i> Batch-wise registration reports</li>
-          <li><i class="fa-solid fa-circle-check"></i> Pending registration tracking</li>
-          <li><i class="fa-solid fa-circle-check"></i> WhatsApp confirmation and communication integration</li>
-          <li><i class="fa-solid fa-circle-check"></i> Excel/CSV export functionality</li>
-          <li><i class="fa-solid fa-circle-check"></i> Student record editing and management</li>
-          <li><i class="fa-solid fa-circle-check"></i> Responsive user interface</li>
-          <li><i class="fa-solid fa-circle-check"></i> Cloud deployment</li>
-        </ul>
-      </div>
-      <div class="project-tech" style="margin-bottom: 1.5rem;">
-        <span class="tech-tag">Frontend</span>
-        <span class="tech-tag">API Integration</span>
-        <span class="tech-tag">QR Code</span>
-        <span class="tech-tag">Dashboard</span>
-        <span class="tech-tag">Database Management</span>
-        <span class="tech-tag">WhatsApp Integration</span>
-        <span class="tech-tag">Vercel Deployment</span>
-      </div>
-      <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-        Visit Live Website <i class="fa-solid fa-arrow-up-right-from-square"></i>
-      </a>
-    </div>
-  </div>
-
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toast">
     <i class="fa-solid fa-circle-check" style="color: var(--secondary); font-size: 1.4rem;"></i>
@@ -596,6 +566,6 @@
   </div>
 
   <!-- JavaScript -->
-  <script src="main.js?v=2"></script>
+  <script src="main.js?v=4"></script>
 </body>
 </html>

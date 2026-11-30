@@ -62,6 +62,7 @@ html {
   scroll-behavior: smooth;
   font-size: 16px;
   color-scheme: dark;
+  overflow-x: hidden;
 }
 
 body {
@@ -71,6 +72,7 @@ body {
   line-height: 1.6;
   overflow-x: hidden;
   position: relative;
+  width: 100%;
 }
 
 /* Background Glowing Orbs */
@@ -232,6 +234,7 @@ img {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  white-space: nowrap;
 }
 
 .logo-badge {
@@ -396,8 +399,8 @@ img {
 
 .avatar-wrapper {
   position: relative;
-  width: 360px;
-  height: 430px;
+  width: 370px;
+  height: 370px;
   border-radius: var(--radius-lg);
   padding: 12px;
   background: var(--bg-card);
@@ -410,7 +413,7 @@ img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 12%;
+  object-position: center top;
   border-radius: calc(var(--radius-lg) - 8px);
 }
 
@@ -542,7 +545,7 @@ img {
 /* SKILLS & EXPERTISE SECTION */
 .skills-categories {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 2rem;
 }
 
@@ -674,7 +677,7 @@ img {
 .projects-grid {
   display: grid;
   grid-template-columns: 1fr;
-  max-width: 960px;
+  max-width: 780px;
   margin: 0 auto;
   gap: 2rem;
 }
@@ -860,8 +863,17 @@ img {
 .project-tech {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-bottom: 1.75rem;
+  gap: 0.65rem;
+  margin: 0.85rem 0 1.5rem 0;
+}
+
+.project-tech .tech-tag {
+  font-size: 0.85rem;
+  padding: 0.4rem 0.95rem;
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  color: var(--text-main);
+  font-weight: 500;
 }
 
 .project-actions {
@@ -873,10 +885,65 @@ img {
   border-top: 1px solid var(--border-color);
 }
 
+.overview-chevron {
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  font-size: 0.85rem;
+}
+
+#toggle-overview-btn.active .overview-chevron {
+  transform: rotate(180deg);
+}
+
+/* Smooth Expand/Collapse Overview Panel */
+.project-overview-wrapper {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.45s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease, margin-top 0.35s ease;
+  margin-top: 0;
+}
+
+.project-overview-wrapper.expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 1.75rem;
+}
+
+.project-overview-inner {
+  overflow: hidden;
+}
+
+.project-overview-content {
+  padding-top: 1.5rem;
+  border-top: 1px dashed var(--border-color);
+}
+
+.overview-section {
+  margin-bottom: 1.25rem;
+}
+
+.overview-heading {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 0.5rem;
+}
+
+.overview-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.btn-sm {
+  padding: 0.6rem 1.25rem;
+  font-size: 0.9rem;
+}
+
 /* SERVICES SECTION */
 .services-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 2rem;
 }
 
@@ -958,6 +1025,9 @@ img {
   font-size: 1.3rem;
 }
 
+.contact-details {
+  min-width: 0;
+}
 .contact-details h4 {
   font-size: 0.9rem;
   color: var(--text-muted);
@@ -967,6 +1037,8 @@ img {
   font-size: 1.05rem;
   font-weight: 700;
   color: #ffffff;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .social-links {
@@ -1136,40 +1208,243 @@ img {
 }
 
 /* RESPONSIVE MEDIA QUERIES */
+@media (max-width: 1100px) {
+  .nav-menu {
+    gap: 1.35rem;
+  }
+  .nav-link {
+    font-size: 0.9rem;
+  }
+  .nav-btn {
+    padding: 0.55rem 1.1rem;
+    font-size: 0.85rem;
+  }
+}
+
 @media (max-width: 992px) {
   .hero {
     padding-top: calc(var(--nav-height) + 2.5rem);
+    padding-bottom: 3rem;
   }
   .hero-grid, .about-grid, .contact-grid {
     grid-template-columns: 1fr;
-    gap: 3rem;
+    gap: 2.75rem;
   }
-  .hero-title { font-size: 2.75rem; }
-  .hero-visual { order: -1; margin-bottom: 1rem; }
-  .avatar-wrapper { width: 290px; height: 350px; }
-  .card-py { bottom: 22%; left: -16px; }
-  .card-dj { bottom: -14px; right: -16px; }
+  .hero-content {
+    text-align: center;
+  }
+  .hero-title {
+    font-size: 2.65rem;
+  }
+  .hero-role {
+    justify-content: center;
+  }
+  .hero-bio {
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .hero-actions {
+    justify-content: center;
+  }
+  .hero-badges {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .hero-visual {
+    order: -1;
+    margin-bottom: 0.5rem;
+  }
+  .avatar-wrapper {
+    width: min(310px, 82vw);
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+  .card-py {
+    bottom: 18%;
+    left: -14px;
+  }
+  .card-dj {
+    bottom: -14px;
+    right: -14px;
+  }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 880px) {
   .nav-menu {
     position: fixed;
     top: var(--nav-height);
     right: -100%;
-    width: 80%;
+    width: min(320px, 82vw);
     height: calc(100vh - var(--nav-height));
-    background: var(--bg-nav);
+    background: rgba(7, 9, 14, 0.97);
     backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
+    padding: 2.5rem 1.75rem;
+    gap: 1.5rem;
     transition: var(--transition-smooth);
     border-left: 1px solid var(--border-color);
+    overflow-y: auto;
   }
-  .nav-menu.open { right: 0; }
-  .mobile-toggle { display: block; }
-  .section-title { font-size: 2rem; }
-  .stats-grid { grid-template-columns: 1fr; }
-  .project-features-grid { grid-template-columns: 1fr; }
-  .project-content { padding: 1.5rem; }
-  .project-title { font-size: 1.4rem; }
+  .nav-menu.open {
+    right: 0;
+  }
+  .mobile-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+  }
+  .section {
+    padding: 4.5rem 0;
+  }
+  .section-header {
+    margin-bottom: 3rem;
+  }
+  .section-title {
+    font-size: 2.1rem;
+  }
+  .project-features-grid {
+    grid-template-columns: 1fr;
+  }
+  .project-content {
+    padding: 1.75rem;
+  }
+  .project-title {
+    font-size: 1.45rem;
+  }
+}
+
+@media (max-width: 576px) {
+  .container {
+    padding: 0 1.15rem;
+  }
+  .section {
+    padding: 3.75rem 0;
+  }
+  .hero-title {
+    font-size: 2.1rem;
+  }
+  .hero-role {
+    font-size: 1.2rem;
+    min-height: 2rem;
+  }
+  .hero-bio {
+    font-size: 1rem;
+    margin-bottom: 1.75rem;
+  }
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 2rem;
+  }
+  .hero-actions .btn {
+    width: 100%;
+  }
+  .hero-badges {
+    gap: 0.75rem 1.15rem;
+  }
+  .avatar-wrapper {
+    width: min(260px, 78vw);
+  }
+  .floating-card {
+    padding: 0.55rem 0.85rem;
+    gap: 0.5rem;
+  }
+  .floating-card i {
+    font-size: 1.35rem;
+  }
+  .floating-card div h4 {
+    font-size: 0.8rem;
+  }
+  .floating-card div p {
+    font-size: 0.68rem;
+  }
+  .card-py {
+    bottom: 20%;
+    left: -8px;
+  }
+  .card-dj {
+    bottom: -10px;
+    right: -8px;
+  }
+  .about-card, .skill-category-card, .service-card, .contact-form-card {
+    padding: 1.5rem;
+  }
+  .stats-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .stat-card {
+    padding: 1.35rem;
+  }
+  .stat-number {
+    font-size: 2.25rem;
+  }
+  .project-filters {
+    gap: 0.65rem;
+    margin-bottom: 2rem;
+  }
+  .filter-btn {
+    padding: 0.55rem 1.1rem;
+    font-size: 0.85rem;
+  }
+  .project-content {
+    padding: 1.35rem;
+  }
+  .project-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+  .project-actions .btn,
+  .overview-footer .btn {
+    width: 100%;
+  }
+  .project-features-box {
+    padding: 1.15rem;
+  }
+  .contact-info-item {
+    padding: 1rem 1.15rem;
+    gap: 0.9rem;
+  }
+  .contact-icon {
+    width: 42px;
+    height: 42px;
+    font-size: 1.1rem;
+    flex-shrink: 0;
+  }
+  .contact-details p {
+    font-size: 0.95rem;
+  }
+  .toast {
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    padding: 0.9rem 1.15rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .logo {
+    font-size: 1.2rem;
+  }
+  .logo-badge {
+    font-size: 1rem;
+  }
+  .hero-title {
+    font-size: 1.8rem;
+  }
+  .hero-tag {
+    font-size: 0.75rem;
+    padding: 0.35rem 0.75rem;
+  }
+  .section-title {
+    font-size: 1.75rem;
+  }
+  .project-title {
+    font-size: 1.25rem;
+  }
 }

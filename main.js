@@ -128,51 +128,50 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 5. PROJECT MODAL POPUPS
-  const openModalBtns = document.querySelectorAll('.open-modal');
-  const closeModalBtns = document.querySelectorAll('.modal-close');
-  const modalOverlays = document.querySelectorAll('.modal-overlay');
+  // 5. EXPANDABLE PROJECT OVERVIEW TOGGLE
+  const toggleOverviewBtn = document.getElementById('toggle-overview-btn');
+  const closeOverviewBtn = document.getElementById('close-overview-btn');
+  const overviewPanel = document.getElementById('project-overview-panel');
+  const overlayToggleTriggers = document.querySelectorAll('.toggle-overview-trigger');
 
-  openModalBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const modalId = btn.getAttribute('data-modal');
-      const targetModal = document.getElementById(modalId);
-      if (targetModal) {
-        targetModal.classList.add('active');
-        document.body.style.overflow = 'hidden';
-      }
-    });
-  });
+  function setOverviewExpanded(isExpanded) {
+    if (!overviewPanel || !toggleOverviewBtn) return;
+    const btnLabel = toggleOverviewBtn.querySelector('.btn-label');
 
-  closeModalBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const modalId = btn.getAttribute('data-close');
-      const targetModal = document.getElementById(modalId);
-      if (targetModal) {
-        targetModal.classList.remove('active');
-        document.body.style.overflow = 'auto';
-      }
-    });
-  });
-
-  modalOverlays.forEach(overlay => {
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        overlay.classList.remove('active');
-        document.body.style.overflow = 'auto';
-      }
-    });
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      modalOverlays.forEach(overlay => {
-        if (overlay.classList.contains('active')) {
-          overlay.classList.remove('active');
-          document.body.style.overflow = 'auto';
-        }
-      });
+    if (isExpanded) {
+      overviewPanel.classList.add('expanded');
+      overviewPanel.setAttribute('aria-hidden', 'false');
+      toggleOverviewBtn.classList.add('active');
+      toggleOverviewBtn.setAttribute('aria-expanded', 'true');
+      if (btnLabel) btnLabel.textContent = 'Close Details';
+    } else {
+      overviewPanel.classList.remove('expanded');
+      overviewPanel.setAttribute('aria-hidden', 'true');
+      toggleOverviewBtn.classList.remove('active');
+      toggleOverviewBtn.setAttribute('aria-expanded', 'false');
+      if (btnLabel) btnLabel.textContent = 'Project Overview';
     }
+  }
+
+  if (toggleOverviewBtn && overviewPanel) {
+    toggleOverviewBtn.addEventListener('click', () => {
+      const isExpanded = overviewPanel.classList.contains('expanded');
+      setOverviewExpanded(!isExpanded);
+    });
+  }
+
+  if (closeOverviewBtn && overviewPanel) {
+    closeOverviewBtn.addEventListener('click', () => {
+      setOverviewExpanded(false);
+    });
+  }
+
+  overlayToggleTriggers.forEach(trigger => {
+    trigger.addEventListener('click', () => {
+      if (!overviewPanel) return;
+      const isExpanded = overviewPanel.classList.contains('expanded');
+      setOverviewExpanded(!isExpanded);
+    });
   });
 
   // 6. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
