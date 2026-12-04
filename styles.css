@@ -449,7 +449,8 @@ img {
 .card-py i { color: var(--accent-python); }
 .card-dj i { color: var(--accent-django-light); }
 
-.floating-card div h4 {
+.floating-card .floating-card-title {
+  display: block;
   font-size: 0.9rem;
   font-weight: 700;
 }
@@ -1028,7 +1029,7 @@ img {
 .contact-details {
   min-width: 0;
 }
-.contact-details h4 {
+.contact-details h3 {
   font-size: 0.9rem;
   color: var(--text-muted);
   font-weight: 500;
@@ -1294,8 +1295,8 @@ img {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
   .section {
     padding: 4.5rem 0;
@@ -1356,7 +1357,7 @@ img {
   .floating-card i {
     font-size: 1.35rem;
   }
-  .floating-card div h4 {
+  .floating-card .floating-card-title {
     font-size: 0.8rem;
   }
   .floating-card div p {

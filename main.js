@@ -75,20 +75,29 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // 3. SCROLL SPY & ACTIVE NAV LINK HIGHLIGHT
-  const sections = document.querySelectorAll('section');
+  const sections = Array.from(document.querySelectorAll('section'));
+  let sectionMetrics = [];
+  let scrollTicking = false;
 
-  window.addEventListener('scroll', () => {
+  function updateSectionMetrics() {
+    sectionMetrics = sections.map(section => ({
+      id: section.getAttribute('id'),
+      top: section.offsetTop,
+      bottom: section.offsetTop + section.offsetHeight
+    }));
+  }
+
+  function updateActiveNavLink() {
     let currentSectionId = '';
     const scrollPosition = window.scrollY + 200;
 
-    sections.forEach(section => {
-      const sectionTop = section.offsetTop;
-      const sectionHeight = section.offsetHeight;
-
-      if (scrollPosition >= sectionTop && scrollPosition < sectionTop + sectionHeight) {
-        currentSectionId = section.getAttribute('id');
+    for (let i = 0; i < sectionMetrics.length; i++) {
+      const { id, top, bottom } = sectionMetrics[i];
+      if (scrollPosition >= top && scrollPosition < bottom) {
+        currentSectionId = id;
+        break;
       }
-    });
+    }
 
     navLinks.forEach(link => {
       link.classList.remove('active');
@@ -96,7 +105,18 @@ document.addEventListener('DOMContentLoaded', () => {
         link.classList.add('active');
       }
     });
-  });
+    scrollTicking = false;
+  }
+
+  updateSectionMetrics();
+  window.addEventListener('resize', updateSectionMetrics, { passive: true });
+  window.addEventListener('load', updateSectionMetrics, { passive: true });
+  window.addEventListener('scroll', () => {
+    if (!scrollTicking) {
+      scrollTicking = true;
+      window.requestAnimationFrame(updateActiveNavLink);
+    }
+  }, { passive: true });
 
   // 4. PROJECT CATEGORY FILTERING
   const filterBtns = document.querySelectorAll('.filter-btn');
@@ -139,6 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnLabel = toggleOverviewBtn.querySelector('.btn-label');
 
     if (isExpanded) {
+      overviewPanel.removeAttribute('inert');
       overviewPanel.classList.add('expanded');
       overviewPanel.setAttribute('aria-hidden', 'false');
       toggleOverviewBtn.classList.add('active');
@@ -147,10 +168,17 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       overviewPanel.classList.remove('expanded');
       overviewPanel.setAttribute('aria-hidden', 'true');
+      overviewPanel.setAttribute('inert', '');
       toggleOverviewBtn.classList.remove('active');
       toggleOverviewBtn.setAttribute('aria-expanded', 'false');
       if (btnLabel) btnLabel.textContent = 'Project Overview';
     }
+  }
+
+  if (overviewPanel) {
+    overviewPanel.addEventListener('transitionend', () => {
+      updateSectionMetrics();
+    });
   }
 
   if (toggleOverviewBtn && overviewPanel) {
