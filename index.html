@@ -70,17 +70,22 @@
   <link rel="shortcut icon" href="favicon.ico?v=4" type="image/x-icon">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=4">
 
-  <!-- Google Fonts -->
+  <!-- Preload LCP Hero Portrait -->
+  <link rel="preload" as="image" type="image/webp" imagesrcset="assets/My_Photo_Potriet-480.webp 480w, assets/My_Photo_Potriet-740.webp 740w" imagesizes="(max-width: 576px) 260px, (max-width: 992px) 310px, 370px" fetchpriority="high">
+
+  <!-- Google Fonts (Non-Render-Blocking) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"></noscript>
 
-  <!-- Font Awesome 6 -->
+  <!-- Font Awesome 6 (Non-Render-Blocking) -->
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 
@@ -114,7 +119,7 @@
       <div class="hero-grid">
         <div class="hero-content">
           <div class="hero-tag">
-            <i class="fa-solid fa-sparkles"></i> Welcome to my official portfolio
+            <i class="fa-solid fa-star"></i> Welcome to my official portfolio
           </div>
           <h1 class="hero-title">
             Hi, I'm <span class="name-highlight">Ajmal Kattichira</span>
@@ -150,7 +155,10 @@
 
         <div class="hero-visual">
           <div class="avatar-wrapper">
-            <img src="assets/My_Photo_Potriet.jpg" alt="Portrait of Muhammed Ajmal Kattichira, Software Engineer and Graphic Designer" width="1024" height="1024" decoding="async" fetchpriority="high" class="avatar-img">
+            <picture>
+              <source type="image/webp" srcset="assets/My_Photo_Potriet-480.webp 480w, assets/My_Photo_Potriet-740.webp 740w" sizes="(max-width: 576px) 260px, (max-width: 992px) 310px, 370px">
+              <img src="assets/My_Photo_Potriet.jpg" alt="Portrait of Muhammed Ajmal Kattichira, Software Engineer and Graphic Designer" width="1024" height="1024" decoding="async" fetchpriority="high" class="avatar-img">
+            </picture>
             
             <div class="floating-card card-py">
               <i class="fa-brands fa-python"></i>
@@ -386,7 +394,10 @@
         <!-- Single Featured & Listed Project: Anwar Alumni Conclave 2026 -->
         <div class="project-card featured-project-card" data-category="backend">
           <div class="project-img-wrapper">
-            <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026 event registration and management platform homepage" width="1008" height="534" loading="lazy" decoding="async" class="project-img">
+            <picture>
+              <source type="image/webp" srcset="assets/anwar_alumni_conclave.webp">
+              <img src="assets/anwar_alumni_conclave.png" alt="Anwar Alumni Conclave 2026 event registration and management platform homepage" width="1008" height="534" loading="lazy" decoding="async" class="project-img">
+            </picture>
             <div class="project-overlay">
               <button type="button" class="icon-btn toggle-overview-trigger" aria-label="Toggle Project Overview"><i class="fa-solid fa-eye"></i></button>
               <a href="https://anwar-alumni-conclave.vercel.app/" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Visit Live Website"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
@@ -625,6 +636,6 @@
   </div>
 
   <!-- JavaScript -->
-  <script src="main.js?v=5" defer></script>
+  <script src="main.js?v=6" defer></script>
 </body>
 </html>

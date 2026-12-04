@@ -74,49 +74,40 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 3. SCROLL SPY & ACTIVE NAV LINK HIGHLIGHT
-  const sections = Array.from(document.querySelectorAll('section'));
-  let sectionMetrics = [];
-  let scrollTicking = false;
+  // 3. SCROLL SPY & ACTIVE NAV LINK HIGHLIGHT (Zero-Reflow IntersectionObserver)
+  const sections = Array.from(document.querySelectorAll('section[id]'));
 
-  function updateSectionMetrics() {
-    sectionMetrics = sections.map(section => ({
-      id: section.getAttribute('id'),
-      top: section.offsetTop,
-      bottom: section.offsetTop + section.offsetHeight
-    }));
-  }
-
-  function updateActiveNavLink() {
-    let currentSectionId = '';
-    const scrollPosition = window.scrollY + 200;
-
-    for (let i = 0; i < sectionMetrics.length; i++) {
-      const { id, top, bottom } = sectionMetrics[i];
-      if (scrollPosition >= top && scrollPosition < bottom) {
-        currentSectionId = id;
-        break;
-      }
-    }
-
+  function setActiveNavLink(sectionId) {
+    if (!sectionId) return;
     navLinks.forEach(link => {
-      link.classList.remove('active');
-      if (link.getAttribute('href') === `#${currentSectionId}`) {
-        link.classList.add('active');
-      }
+      link.classList.toggle('active', link.getAttribute('href') === `#${sectionId}`);
     });
-    scrollTicking = false;
   }
 
-  updateSectionMetrics();
-  window.addEventListener('resize', updateSectionMetrics, { passive: true });
-  window.addEventListener('load', updateSectionMetrics, { passive: true });
-  window.addEventListener('scroll', () => {
-    if (!scrollTicking) {
-      scrollTicking = true;
-      window.requestAnimationFrame(updateActiveNavLink);
-    }
-  }, { passive: true });
+  navLinks.forEach(link => {
+    link.addEventListener('click', () => {
+      const targetId = link.getAttribute('href')?.replace('#', '');
+      if (targetId) setActiveNavLink(targetId);
+    });
+  });
+
+  if ('IntersectionObserver' in window && sections.length > 0) {
+    const sectionObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            setActiveNavLink(entry.target.getAttribute('id'));
+          }
+        });
+      },
+      {
+        rootMargin: '-25% 0px -65% 0px',
+        threshold: 0
+      }
+    );
+
+    sections.forEach(section => sectionObserver.observe(section));
+  }
 
   // 4. PROJECT CATEGORY FILTERING
   const filterBtns = document.querySelectorAll('.filter-btn');
@@ -173,12 +164,6 @@ document.addEventListener('DOMContentLoaded', () => {
       toggleOverviewBtn.setAttribute('aria-expanded', 'false');
       if (btnLabel) btnLabel.textContent = 'Project Overview';
     }
-  }
-
-  if (overviewPanel) {
-    overviewPanel.addEventListener('transitionend', () => {
-      updateSectionMetrics();
-    });
   }
 
   if (toggleOverviewBtn && overviewPanel) {
