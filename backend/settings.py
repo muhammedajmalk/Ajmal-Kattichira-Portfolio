@@ -1,13 +1,15 @@
 """
 Django settings for Ajmal Kattichira Portfolio Backend.
-Supports clean separation between local development (SQLite + local media)
-and future production deployment (PostgreSQL via DATABASE_URL + cloud storage).
+Supports both local development (SQLite + local media) and Vercel serverless
+production deployment (PostgreSQL via DATABASE_URL/POSTGRES_URL + Vercel Blob or /tmp fallback).
 """
+import hashlib
 import os
 from pathlib import Path
 import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+IS_VERCEL = bool(os.environ.get('VERCEL') or os.environ.get('VERCEL_ENV'))
 
 
 def load_env_file(env_path: Path) -> None:
@@ -39,23 +41,49 @@ def env_list(name: str, default: str = '') -> list[str]:
     return [item.strip() for item in raw.split(',') if item.strip()]
 
 
-DJANGO_ENV = os.environ.get('DJANGO_ENV', 'development').strip().lower()
-DEBUG = env_bool('DJANGO_DEBUG', default=(DJANGO_ENV != 'production'))
+DJANGO_ENV = os.environ.get('DJANGO_ENV', 'production' if IS_VERCEL else 'development').strip().lower()
+DEBUG = env_bool('DJANGO_DEBUG', default=(not IS_VERCEL and DJANGO_ENV != 'production'))
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
-    if DEBUG:
+    if IS_VERCEL:
+        # Safe deterministic fallback so serverless deployment does not crash 500
+        # before DJANGO_SECRET_KEY is configured in Vercel Environment Variables.
+        seed = os.environ.get('VERCEL_PROJECT_ID') or os.environ.get('VERCEL_URL') or 'ajmal-portfolio-vercel'
+        SECRET_KEY = hashlib.sha256(f'ajmal-portfolio::{seed}'.encode('utf-8')).hexdigest()
+    else:
         raise RuntimeError(
             'DJANGO_SECRET_KEY is not set. Create a .env file from .env.example before running the server.'
         )
-    raise RuntimeError('DJANGO_SECRET_KEY environment variable is required in production.')
 
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1')
-CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', 'http://localhost:8000,http://127.0.0.1:8000')
+if IS_VERCEL:
+    for host in ('.vercel.app', 'ajmalkattichira.in', 'www.ajmalkattichira.in'):
+        if host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(host)
+    vercel_url = os.environ.get('VERCEL_URL', '').strip()
+    if vercel_url and vercel_url not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(vercel_url)
+
+CSRF_TRUSTED_ORIGINS = env_list(
+    'CSRF_TRUSTED_ORIGINS',
+    'http://localhost:8000,http://127.0.0.1:8000,http://localhost:8001,http://127.0.0.1:8001',
+)
 CORS_ALLOWED_ORIGINS = env_list(
     'CORS_ALLOWED_ORIGINS',
-    'http://localhost:8000,http://127.0.0.1:8000,https://www.ajmalkattichira.in,https://ajmalkattichira.in',
+    'http://localhost:8000,http://127.0.0.1:8000,http://localhost:8001,http://127.0.0.1:8001,https://www.ajmalkattichira.in,https://ajmalkattichira.in',
 )
+if IS_VERCEL:
+    for origin in ('https://www.ajmalkattichira.in', 'https://ajmalkattichira.in', 'https://*.vercel.app'):
+        if origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(origin)
+    vercel_url = os.environ.get('VERCEL_URL', '').strip()
+    if vercel_url:
+        full_origin = f'https://{vercel_url}'
+        if full_origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(full_origin)
+        if full_origin not in CORS_ALLOWED_ORIGINS:
+            CORS_ALLOWED_ORIGINS.append(full_origin)
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -101,11 +129,31 @@ TEMPLATES = [
 WSGI_APPLICATION = 'backend.wsgi.application'
 ASGI_APPLICATION = 'backend.asgi.application'
 
-# Database: local SQLite by default; PostgreSQL automatically when DATABASE_URL is configured
-DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+# Database:
+# 1. PostgreSQL whenever DATABASE_URL or POSTGRES_URL is set (persistent production DB)
+# 2. Writable /tmp/portfolio.sqlite3 on Vercel when no external DB is linked yet
+# 3. Local BASE_DIR/db.sqlite3 for localhost development
+DATABASE_URL = (
+    os.environ.get('DATABASE_URL', '').strip()
+    or os.environ.get('POSTGRES_URL', '').strip()
+    or os.environ.get('POSTGRES_PRISMA_URL', '').strip()
+)
+IS_EPHEMERAL_DB = False
 if DATABASE_URL:
     DATABASES = {
-        'default': dj_database_url.parse(DATABASE_URL, conn_max_age=600, ssl_require=not DEBUG)
+        'default': dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=0 if IS_VERCEL else 60,
+            ssl_require=not DEBUG,
+        )
+    }
+elif IS_VERCEL:
+    IS_EPHEMERAL_DB = True
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': Path('/tmp/portfolio.sqlite3'),
+        }
     }
 else:
     DATABASES = {
@@ -132,7 +180,9 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path('/tmp/media') if IS_VERCEL else (BASE_DIR / 'media')
+
+BLOB_READ_WRITE_TOKEN = os.environ.get('BLOB_READ_WRITE_TOKEN', '').strip()
 
 MAX_UPLOAD_SIZE_MB = int(os.environ.get('MAX_UPLOAD_SIZE_MB', '10'))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024

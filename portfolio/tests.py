@@ -162,3 +162,67 @@ class PortfolioBackendAPITests(TestCase):
         del_img = self.client.delete(f"/api/graphic-designs/{design['id']}/images/{img_id}/")
         self.assertEqual(del_img.status_code, 200)
         self.assertEqual(GraphicDesignImage.objects.filter(design_id=design['id']).count(), 1)
+
+    def test_admin_status_and_one_time_setup_flow(self):
+        # When an admin already exists, status reports setup_required=False and setup is blocked (403)
+        st = self.public_client.get('/api/admin/status/')
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.json()['authenticated'], False)
+        self.assertEqual(st.json()['setup_required'], False)
+
+        blocked = self.public_client.post(
+            '/api/admin/setup/',
+            {'username': 'hacker', 'password': 'Password#1234', 'full_name': 'Nope'},
+            format='json',
+        )
+        self.assertEqual(blocked.status_code, 403)
+
+        # Remove all admins -> setup_required becomes True and one-time setup succeeds (201)
+        Admin.objects.all().delete()
+        st_empty = self.public_client.get('/api/admin/status/')
+        self.assertEqual(st_empty.status_code, 200)
+        self.assertEqual(st_empty.json()['setup_required'], True)
+
+        setup_res = self.public_client.post(
+            '/api/admin/setup/',
+            {
+                'username': 'firstadmin',
+                'email': 'ajmalkattichira543@gmail.com',
+                'full_name': 'Muhammed Ajmal Kattichira',
+                'password': 'StrongPassword#2026',
+            },
+            format='json',
+        )
+        self.assertEqual(setup_res.status_code, 201)
+        self.assertIn('ajmal_admin_session', setup_res.cookies)
+
+        # Authenticated status & dashboard storage_info work immediately
+        authed_st = self.public_client.get('/api/admin/status/')
+        self.assertEqual(authed_st.status_code, 200)
+        self.assertEqual(authed_st.json()['authenticated'], True)
+        self.assertEqual(authed_st.json()['setup_required'], False)
+
+        dash = self.public_client.get('/api/admin/dashboard/')
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn('storage_info', dash.json())
+        self.assertIn('is_ephemeral_db', dash.json()['storage_info'])
+
+        # Second setup attempt is locked out with 403
+        blocked_again = self.public_client.post(
+            '/api/admin/setup/',
+            {'username': 'secondadmin', 'password': 'StrongPassword#2026'},
+            format='json',
+        )
+        self.assertEqual(blocked_again.status_code, 403)
+
+    def test_admin_panel_routes_and_vercel_wsgi_entrypoint(self):
+        # Admin SPA and assets return 200 OK
+        self.assertEqual(self.public_client.get('/admin').status_code, 200)
+        self.assertEqual(self.public_client.get('/admin/').status_code, 200)
+        self.assertEqual(self.public_client.get('/admin-assets/admin.css').status_code, 200)
+        self.assertEqual(self.public_client.get('/admin-assets/admin.js').status_code, 200)
+
+        # Vercel api/index.py exports callable app & application
+        import api.index as vercel_entry
+        self.assertTrue(callable(vercel_entry.app))
+        self.assertTrue(callable(vercel_entry.application))

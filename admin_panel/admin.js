@@ -49,6 +49,11 @@
     loginError: document.getElementById('login-error'),
     loginSubmitBtn: document.getElementById('login-submit-btn'),
 
+    setupView: document.getElementById('setup-view'),
+    setupForm: document.getElementById('setup-form'),
+    setupError: document.getElementById('setup-error'),
+    setupSubmitBtn: document.getElementById('setup-submit-btn'),
+
     shell: document.getElementById('dashboard-shell'),
     sidebar: document.getElementById('admin-sidebar'),
     sidebarBackdrop: document.getElementById('sidebar-backdrop'),
@@ -147,7 +152,16 @@
     state.admin = null;
     el.authLoading.classList.add('hidden');
     el.shell.classList.add('hidden');
+    if (el.setupView) el.setupView.classList.add('hidden');
     el.loginView.classList.remove('hidden');
+  }
+
+  function showSetupView() {
+    state.admin = null;
+    el.authLoading.classList.add('hidden');
+    el.shell.classList.add('hidden');
+    el.loginView.classList.add('hidden');
+    if (el.setupView) el.setupView.classList.remove('hidden');
   }
 
   function showDashboardShell(admin) {
@@ -156,6 +170,7 @@
     el.adminUser.textContent = `@${admin.username}`;
     el.authLoading.classList.add('hidden');
     el.loginView.classList.add('hidden');
+    if (el.setupView) el.setupView.classList.add('hidden');
     el.shell.classList.remove('hidden');
     navigateTo(state.currentPage || 'dashboard');
   }
@@ -203,15 +218,44 @@
   // =========================================================================
   async function checkSession() {
     try {
-      const data = await apiFetch('/admin/me/');
+      const data = await apiFetch('/admin/status/');
       if (data.authenticated && data.admin) {
         showDashboardShell(data.admin);
         return;
       }
+      if (data.setup_required) {
+        showSetupView();
+        return;
+      }
     } catch {
-      // Not authenticated
+      // Fall back to login view
     }
     showLoginView();
+  }
+
+  if (el.setupForm) {
+    el.setupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      el.setupError.classList.add('hidden');
+      el.setupSubmitBtn.disabled = true;
+      try {
+        const data = await apiFetch('/admin/setup/', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('setup-username').value.trim(),
+            email: document.getElementById('setup-email').value.trim(),
+            password: document.getElementById('setup-password').value,
+          }),
+        });
+        showToast('Admin account created! Welcome to your Dashboard.');
+        showDashboardShell(data.admin);
+      } catch (err) {
+        el.setupError.textContent = err.message;
+        el.setupError.classList.remove('hidden');
+      } finally {
+        el.setupSubmitBtn.disabled = false;
+      }
+    });
   }
 
   el.togglePwBtn.addEventListener('click', () => {
@@ -293,6 +337,11 @@
       document.getElementById('stat-graphic-sub').textContent = `${stats.published_graphic_designs} published`;
       document.getElementById('stat-posters').textContent = stats.total_uploaded_posters;
       document.getElementById('stat-published').textContent = stats.total_published_projects;
+
+      const banner = document.getElementById('ephemeral-storage-banner');
+      if (banner && stats.storage_info) {
+        banner.classList.toggle('hidden', !stats.storage_info.is_ephemeral_db);
+      }
 
       const listEl = document.getElementById('recent-activities-list');
       const items = stats.recent_activities || [];

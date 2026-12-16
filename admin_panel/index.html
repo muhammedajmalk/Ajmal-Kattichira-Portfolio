@@ -68,6 +68,56 @@
     </div>
   </section>
 
+  <!-- 1B. FIRST-TIME ADMIN SETUP VIEW (Only shown when 0 admin accounts exist in DB) -->
+  <section id="setup-view" class="login-view hidden" aria-label="Initial Admin Setup">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="brand-badge">&lt;/&gt;</span>
+        <div>
+          <h1>Initial Admin Setup</h1>
+          <p>Create your secure portfolio administrator account</p>
+        </div>
+      </div>
+
+      <form id="setup-form" class="login-form">
+        <div class="field-group">
+          <label for="setup-username">Admin Username</label>
+          <div class="input-wrap">
+            <i class="fa-solid fa-user"></i>
+            <input type="text" id="setup-username" required minlength="3" placeholder="e.g. ajmal">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="setup-email">Email</label>
+          <div class="input-wrap">
+            <i class="fa-solid fa-envelope"></i>
+            <input type="email" id="setup-email" placeholder="ajmalkattichira543@gmail.com">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="setup-password">Password (min 8 characters)</label>
+          <div class="input-wrap">
+            <i class="fa-solid fa-lock"></i>
+            <input type="password" id="setup-password" required minlength="8" placeholder="Create a strong password">
+          </div>
+        </div>
+
+        <div id="setup-error" class="form-alert hidden" role="alert"></div>
+
+        <button type="submit" id="setup-submit-btn" class="btn btn-primary btn-full">
+          <span class="btn-text">Create Admin Account</span>
+          <i class="fa-solid fa-shield-halved"></i>
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <a href="/" class="back-site-link">
+          <i class="fa-solid fa-arrow-left"></i> Back to Public Portfolio
+        </a>
+      </div>
+    </div>
+  </section>
+
   <!-- 2. AUTHENTICATED ADMIN DASHBOARD SHELL -->
   <div id="dashboard-shell" class="admin-shell hidden">
     <!-- Mobile Sidebar Backdrop -->
@@ -152,6 +202,12 @@
 
         <!-- PAGE 1: DASHBOARD OVERVIEW -->
         <section id="page-dashboard" class="admin-page">
+          <div id="ephemeral-storage-banner" class="storage-banner hidden">
+            <i class="fa-solid fa-circle-info"></i>
+            <div>
+              <strong>Temporary Serverless Storage Active:</strong> To persist edits and uploaded posters permanently across Vercel deployments, add <code>DATABASE_URL</code> (Neon/Supabase Postgres) and <code>BLOB_READ_WRITE_TOKEN</code> (Vercel Blob) in your Vercel Project Environment Variables.
+            </div>
+          </div>
           <div class="stats-grid">
             <div class="stat-card">
               <div class="stat-icon icon-indigo"><i class="fa-solid fa-laptop-code"></i></div>

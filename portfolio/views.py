@@ -210,6 +210,91 @@ class AdminMeView(APIView):
         return Response({'authenticated': True, 'admin': AdminSerializer(request.user).data})
 
 
+class AdminStatusView(APIView):
+    """Public auth status endpoint for Admin Dashboard boot (no 401 console noise)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        has_admin = Admin.objects.exists()
+        if is_admin_request(request):
+            return Response(
+                {
+                    'authenticated': True,
+                    'setup_required': False,
+                    'admin': AdminSerializer(request.user).data,
+                }
+            )
+        return Response(
+            {
+                'authenticated': False,
+                'setup_required': not has_admin,
+                'admin': None,
+            }
+        )
+
+
+class AdminInitialSetupView(APIView):
+    """
+    One-time secure admin account creation strictly allowed ONLY when 0 Admin rows exist.
+    Immediately returns 403 Forbidden once any admin account exists in the database.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        if Admin.objects.exists():
+            return Response(
+                {'detail': 'Admin account already configured. Please sign in.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        username = str(request.data.get('username', '')).strip()
+        email = str(request.data.get('email', '')).strip()
+        full_name = str(request.data.get('full_name', '')).strip() or 'Muhammed Ajmal Kattichira'
+        password = str(request.data.get('password', ''))
+
+        if len(username) < 3:
+            return Response(
+                {'detail': 'Username must be at least 3 characters.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(password) < 8:
+            return Response(
+                {'detail': 'Password must be at least 8 characters.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        admin = Admin(username=username, email=email, full_name=full_name, is_active=True)
+        admin.set_password(password)
+        admin.last_login = timezone.now()
+        admin.save()
+
+        session = AdminSession.create_for_admin(admin, request=request)
+        log_activity(admin, 'created', 'auth', admin.username, 'Initial admin setup completed')
+
+        response = Response(
+            {
+                'message': 'Admin account created and signed in.',
+                'admin': AdminSerializer(admin).data,
+                'token': session.token,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+        cookie_name = getattr(settings, 'ADMIN_SESSION_COOKIE_NAME', 'ajmal_admin_session')
+        max_age = getattr(settings, 'ADMIN_SESSION_HOURS', 24) * 3600
+        response.set_cookie(
+            key=cookie_name,
+            value=session.token,
+            max_age=max_age,
+            httponly=True,
+            secure=not settings.DEBUG,
+            samesite='Lax',
+            path='/',
+        )
+        return response
+
+
 class AdminDashboardStatsView(APIView):
     permission_classes = [IsPortfolioAdmin]
 
@@ -235,6 +320,11 @@ class AdminDashboardStatsView(APIView):
                 'total_uploaded_posters': total_posters,
                 'total_published_projects': published_website + published_graphic,
                 'recent_activities': recent_activities,
+                'storage_info': {
+                    'is_vercel': bool(getattr(settings, 'IS_VERCEL', False)),
+                    'is_ephemeral_db': bool(getattr(settings, 'IS_EPHEMERAL_DB', False)),
+                    'has_blob_storage': bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '')),
+                },
             }
         )
 

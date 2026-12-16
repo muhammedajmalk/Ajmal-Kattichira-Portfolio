@@ -1,5 +1,8 @@
+import json
 import os
 import re
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -14,6 +17,13 @@ UPLOAD_FOLDERS = {
     'website_projects': 'uploads/website_projects',
     'graphic_covers': 'uploads/graphic_designs/covers',
     'graphic_gallery': 'uploads/graphic_designs/gallery',
+}
+
+MIME_BY_EXT = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
 }
 
 
@@ -62,9 +72,38 @@ def validate_image_file(uploaded_file) -> str:
     return ext
 
 
+def _upload_to_vercel_blob(file_bytes: bytes, pathname: str, content_type: str, token: str) -> str:
+    """Uploads an image to Vercel Blob Storage using the official REST API."""
+    url = f'https://blob.vercel-storage.com/{pathname}'
+    req = urllib.request.Request(
+        url,
+        data=file_bytes,
+        method='PUT',
+        headers={
+            'Authorization': f'Bearer {token}',
+            'x-api-version': '7',
+            'x-content-type': content_type,
+            'x-add-random-suffix': 'false',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode('utf-8'))
+            blob_url = payload.get('url', '')
+            if not blob_url:
+                raise ValidationError('Vercel Blob upload did not return a public URL.')
+            return blob_url
+    except urllib.error.HTTPError as exc:
+        raise ValidationError(f'Cloud storage upload failed ({exc.code}).') from exc
+    except Exception as exc:
+        raise ValidationError('Cloud storage upload failed. Please try again.') from exc
+
+
 def save_uploaded_image(uploaded_file, folder_key: str) -> str:
     """
-    Validates and saves an uploaded image into an organized media/uploads/ folder.
+    Validates and saves an uploaded image.
+    - If BLOB_READ_WRITE_TOKEN is set (production Vercel Blob), uploads to cloud storage.
+    - Otherwise saves to organized local media/uploads/ folder.
     Returns the public URL path stored in the database (never stores binary in DB).
     """
     if folder_key not in UPLOAD_FOLDERS:
@@ -72,10 +111,17 @@ def save_uploaded_image(uploaded_file, folder_key: str) -> str:
 
     ext = validate_image_file(uploaded_file)
     relative_dir = UPLOAD_FOLDERS[folder_key]
+    safe_name = f'{sanitize_stem(uploaded_file.name)}-{uuid.uuid4().hex[:8]}{ext}'
+
+    blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+    if blob_token:
+        uploaded_file.seek(0)
+        file_bytes = uploaded_file.read()
+        content_type = MIME_BY_EXT.get(ext, 'application/octet-stream')
+        return _upload_to_vercel_blob(file_bytes, f'{relative_dir}/{safe_name}', content_type, blob_token)
+
     target_dir = Path(settings.MEDIA_ROOT) / relative_dir
     target_dir.mkdir(parents=True, exist_ok=True)
-
-    safe_name = f'{sanitize_stem(uploaded_file.name)}-{uuid.uuid4().hex[:8]}{ext}'
     target_path = target_dir / safe_name
 
     with open(target_path, 'wb') as dest:
@@ -87,10 +133,31 @@ def save_uploaded_image(uploaded_file, folder_key: str) -> str:
 
 def delete_uploaded_image(image_url_path: str) -> bool:
     """
-    Safely deletes a file inside media/uploads/ if it exists.
+    Safely deletes a file inside media/uploads/ if it exists (or Vercel Blob if configured).
     Never touches static /assets/ files or paths outside MEDIA_ROOT/uploads.
     """
-    if not image_url_path or not image_url_path.startswith('/media/uploads/'):
+    if not image_url_path:
+        return False
+
+    blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+    if blob_token and image_url_path.startswith('https://') and '.blob.vercel-storage.com/' in image_url_path:
+        try:
+            req = urllib.request.Request(
+                'https://blob.vercel-storage.com/delete',
+                data=json.dumps({'urls': [image_url_path]}).encode('utf-8'),
+                method='POST',
+                headers={
+                    'Authorization': f'Bearer {blob_token}',
+                    'Content-Type': 'application/json',
+                    'x-api-version': '7',
+                },
+            )
+            with urllib.request.urlopen(req, timeout=15):
+                return True
+        except Exception:
+            return False
+
+    if not image_url_path.startswith('/media/uploads/'):
         return False
 
     rel_path = image_url_path[len('/media/'):]

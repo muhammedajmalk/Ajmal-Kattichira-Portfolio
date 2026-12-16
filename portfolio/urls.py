@@ -4,6 +4,8 @@ from . import views
 
 urlpatterns = [
     # Admin Auth & Dashboard
+    path('admin/status/', views.AdminStatusView.as_view(), name='api-admin-status'),
+    path('admin/setup/', views.AdminInitialSetupView.as_view(), name='api-admin-setup'),
     path('admin/login/', views.AdminLoginView.as_view(), name='api-admin-login'),
     path('admin/logout/', views.AdminLogoutView.as_view(), name='api-admin-logout'),
     path('admin/me/', views.AdminMeView.as_view(), name='api-admin-me'),

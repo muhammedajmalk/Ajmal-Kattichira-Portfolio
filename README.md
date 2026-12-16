@@ -46,6 +46,8 @@ Portfolio-web/
 │       ├── create_admin.py
 │       └── seed_portfolio.py
 ├── media/uploads/               # Local uploaded images (gitignored)
+├── api/index.py                 # Vercel Python serverless WSGI entrypoint
+├── vercel.json                  # Vercel routing for /admin and /api/*
 ├── manage.py
 ├── requirements.txt
 └── .env.example
@@ -101,6 +103,8 @@ python manage.py runserver 8000
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/admin/status/` | Public | Check authentication & one-time initial setup status |
+| `POST` | `/api/admin/setup/` | Public (once) | Create initial admin account when zero admins exist (returns `403` afterwards) |
 | `POST` | `/api/admin/login/` | Public | Authenticate admin & set HttpOnly session cookie |
 | `POST` | `/api/admin/logout/` | Public | Revoke session & clear cookie |
 | `GET` | `/api/admin/me/` | Admin | Verify active admin session |
@@ -125,8 +129,13 @@ python manage.py runserver 8000
 
 ---
 
-## Future Production Deployment Readiness
+## Vercel Production Deployment
 
-- **Database**: Set `DATABASE_URL` in production environment variables (e.g., Neon or Supabase PostgreSQL); `backend/settings.py` switches automatically from SQLite to PostgreSQL via `dj-database-url`.
-- **Security**: Set `DJANGO_ENV=production`, `DJANGO_DEBUG=False`, a strong `DJANGO_SECRET_KEY`, and your production `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, and `CORS_ALLOWED_ORIGINS`.
-- **Media Storage**: Upload helpers are centralized in `portfolio/validators.py` (`save_uploaded_image` / `delete_uploaded_image`) so swapping local disk storage for Cloudinary, AWS S3, or Cloudflare R2 requires changing only that module.
+`vercel.json` serves the static portfolio assets directly from the CDN and routes `/admin`, `/admin/*`, `/admin-assets/*`, `/api/*`, and `/media/*` to the Django WSGI entrypoint in `api/index.py`.
+
+Configure these environment variables in your Vercel Project Settings for permanent production storage:
+
+- **`DJANGO_SECRET_KEY`**: Long random secret string for Django cryptographic signing.
+- **`DATABASE_URL`** (or **`POSTGRES_URL`**): Connection string for a managed PostgreSQL database (e.g., Neon or Supabase via Vercel Marketplace). When unset on Vercel, the app falls back to `/tmp/portfolio.sqlite3` so `/admin` remains accessible, with a dashboard notice reminding you to attach PostgreSQL for permanent persistence.
+- **`BLOB_READ_WRITE_TOKEN`**: Optional Vercel Blob token for permanent cloud-hosted image & poster uploads (`portfolio/validators.py` automatically uploads to Vercel Blob when configured).
+- **`ADMIN_INIT_USERNAME`** & **`ADMIN_INIT_PASSWORD`** (optional): Auto-provisions the initial admin user on cold start. Alternatively, open `/admin` to complete the secure one-time admin account setup (automatically locked out once an admin exists).
