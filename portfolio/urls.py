@@ -1,0 +1,27 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    # Admin Auth & Dashboard
+    path('admin/login/', views.AdminLoginView.as_view(), name='api-admin-login'),
+    path('admin/logout/', views.AdminLogoutView.as_view(), name='api-admin-logout'),
+    path('admin/me/', views.AdminMeView.as_view(), name='api-admin-me'),
+    path('admin/dashboard/', views.AdminDashboardStatsView.as_view(), name='api-admin-dashboard'),
+    path('admin/media/', views.AdminMediaLibraryView.as_view(), name='api-admin-media'),
+
+    # Website Development Projects
+    path('website-projects/', views.WebsiteProjectListCreateView.as_view(), name='api-website-list'),
+    path('website-projects/reorder/', views.WebsiteProjectReorderView.as_view(), name='api-website-reorder'),
+    path('website-projects/<int:pk>/', views.WebsiteProjectDetailView.as_view(), name='api-website-detail'),
+
+    # Graphic Design & Posters
+    path('graphic-designs/', views.GraphicDesignListCreateView.as_view(), name='api-graphic-list'),
+    path('graphic-designs/reorder/', views.GraphicDesignReorderView.as_view(), name='api-graphic-reorder'),
+    path('graphic-designs/<int:pk>/', views.GraphicDesignDetailView.as_view(), name='api-graphic-detail'),
+    path('graphic-designs/<int:pk>/images/', views.GraphicDesignGalleryUploadView.as_view(), name='api-graphic-gallery-upload'),
+    path('graphic-designs/<int:pk>/images/<int:image_id>/', views.GraphicDesignGalleryDeleteView.as_view(), name='api-graphic-gallery-delete'),
+
+    # Site Settings
+    path('site-settings/', views.SiteSettingsView.as_view(), name='api-site-settings'),
+]

@@ -1,8 +1,19 @@
 /* ==========================================================================
    AJMAL KATTICHIRA - PORTFOLIO INTERACTIVE LOGIC
+   Includes Dynamic Backend API Integration (Website Development & Graphic Design)
    ========================================================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
+  const API_BASE = window.PORTFOLIO_API_BASE || '/api';
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
   // 1. DYNAMIC TYPING EFFECT IN HERO
   const typingTextEl = document.getElementById('typing-text');
@@ -109,85 +120,355 @@ document.addEventListener('DOMContentLoaded', () => {
     sections.forEach(section => sectionObserver.observe(section));
   }
 
-  // 4. PROJECT CATEGORY FILTERING
-  const filterBtns = document.querySelectorAll('.filter-btn');
-  const projectCards = document.querySelectorAll('.project-card');
+  // 4. PROJECT CATEGORY SWITCHING (Website Development vs Graphic Design)
+  const categoryTabs = document.querySelectorAll('.category-tab');
+  const websitePanel = document.getElementById('panel-website');
+  const graphicPanel = document.getElementById('panel-graphic');
 
-  filterBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      filterBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      const filterValue = btn.getAttribute('data-filter');
-
-      projectCards.forEach(card => {
-        const category = card.getAttribute('data-category');
-        if (filterValue === 'all' || filterValue === category) {
-          card.style.display = 'flex';
-          setTimeout(() => {
-            card.style.opacity = '1';
-            card.style.transform = 'translateY(0)';
-          }, 50);
-        } else {
-          card.style.opacity = '0';
-          card.style.transform = 'translateY(20px)';
-          setTimeout(() => {
-            card.style.display = 'none';
-          }, 300);
-        }
-      });
+  function switchProjectCategory(targetTab) {
+    categoryTabs.forEach(tab => {
+      const isSelected = tab.dataset.categoryTab === targetTab;
+      tab.classList.toggle('active', isSelected);
+      tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
     });
-  });
 
-  // 5. EXPANDABLE PROJECT OVERVIEW TOGGLE
-  const toggleOverviewBtn = document.getElementById('toggle-overview-btn');
-  const closeOverviewBtn = document.getElementById('close-overview-btn');
-  const overviewPanel = document.getElementById('project-overview-panel');
-  const overlayToggleTriggers = document.querySelectorAll('.toggle-overview-trigger');
-
-  function setOverviewExpanded(isExpanded) {
-    if (!overviewPanel || !toggleOverviewBtn) return;
-    const btnLabel = toggleOverviewBtn.querySelector('.btn-label');
-
-    if (isExpanded) {
-      overviewPanel.removeAttribute('inert');
-      overviewPanel.classList.add('expanded');
-      overviewPanel.setAttribute('aria-hidden', 'false');
-      toggleOverviewBtn.classList.add('active');
-      toggleOverviewBtn.setAttribute('aria-expanded', 'true');
-      if (btnLabel) btnLabel.textContent = 'Close Details';
-    } else {
-      overviewPanel.classList.remove('expanded');
-      overviewPanel.setAttribute('aria-hidden', 'true');
-      overviewPanel.setAttribute('inert', '');
-      toggleOverviewBtn.classList.remove('active');
-      toggleOverviewBtn.setAttribute('aria-expanded', 'false');
-      if (btnLabel) btnLabel.textContent = 'Project Overview';
+    if (websitePanel && graphicPanel) {
+      const showWebsite = targetTab === 'website';
+      websitePanel.classList.toggle('hidden-panel', !showWebsite);
+      websitePanel.hidden = !showWebsite;
+      graphicPanel.classList.toggle('hidden-panel', showWebsite);
+      graphicPanel.hidden = showWebsite;
     }
   }
 
-  if (toggleOverviewBtn && overviewPanel) {
-    toggleOverviewBtn.addEventListener('click', () => {
-      const isExpanded = overviewPanel.classList.contains('expanded');
-      setOverviewExpanded(!isExpanded);
-    });
-  }
-
-  if (closeOverviewBtn && overviewPanel) {
-    closeOverviewBtn.addEventListener('click', () => {
-      setOverviewExpanded(false);
-    });
-  }
-
-  overlayToggleTriggers.forEach(trigger => {
-    trigger.addEventListener('click', () => {
-      if (!overviewPanel) return;
-      const isExpanded = overviewPanel.classList.contains('expanded');
-      setOverviewExpanded(!isExpanded);
+  categoryTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      switchProjectCategory(tab.dataset.categoryTab);
     });
   });
 
-  // 6. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
+  // 5. EXPANDABLE PROJECT OVERVIEW TOGGLES (Supports multiple dynamic cards)
+  function bindOverviewToggles(rootEl) {
+    rootEl.querySelectorAll('.project-card').forEach(card => {
+      const toggleBtn = card.querySelector('.js-overview-toggle');
+      const closeBtn = card.querySelector('.js-overview-close');
+      const overviewPanel = card.querySelector('.project-overview-wrapper');
+      const overlayTriggers = card.querySelectorAll('.toggle-overview-trigger');
+
+      if (!toggleBtn || !overviewPanel) return;
+
+      function setExpanded(isExpanded) {
+        const btnLabel = toggleBtn.querySelector('.btn-label');
+        if (isExpanded) {
+          overviewPanel.removeAttribute('inert');
+          overviewPanel.classList.add('expanded');
+          overviewPanel.setAttribute('aria-hidden', 'false');
+          toggleBtn.classList.add('active');
+          toggleBtn.setAttribute('aria-expanded', 'true');
+          if (btnLabel) btnLabel.textContent = 'Close Details';
+        } else {
+          overviewPanel.classList.remove('expanded');
+          overviewPanel.setAttribute('aria-hidden', 'true');
+          overviewPanel.setAttribute('inert', '');
+          toggleBtn.classList.remove('active');
+          toggleBtn.setAttribute('aria-expanded', 'false');
+          if (btnLabel) btnLabel.textContent = 'Project Overview';
+        }
+      }
+
+      toggleBtn.addEventListener('click', () => {
+        setExpanded(!overviewPanel.classList.contains('expanded'));
+      });
+
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => setExpanded(false));
+      }
+
+      overlayTriggers.forEach(trigger => {
+        trigger.addEventListener('click', () => {
+          setExpanded(!overviewPanel.classList.contains('expanded'));
+        });
+      });
+    });
+  }
+
+  bindOverviewToggles(document);
+
+  // 6. GRAPHIC DESIGN LIGHTBOX GALLERY VIEWER
+  const lightbox = document.getElementById('design-lightbox');
+  const lbCategory = document.getElementById('lightbox-category');
+  const lbTitle = document.getElementById('lightbox-title');
+  const lbDesc = document.getElementById('lightbox-desc');
+  const lbMainImg = document.getElementById('lightbox-main-img');
+  const lbThumbs = document.getElementById('lightbox-thumbs');
+  const lbCloseBtn = document.getElementById('lightbox-close-btn');
+  const lbPrevBtn = document.getElementById('lightbox-prev-btn');
+  const lbNextBtn = document.getElementById('lightbox-next-btn');
+
+  let lightboxImages = [];
+  let lightboxIndex = 0;
+
+  function updateLightboxFrame() {
+    if (!lightboxImages.length || !lbMainImg) return;
+    lbMainImg.src = lightboxImages[lightboxIndex];
+    const hasMultiple = lightboxImages.length > 1;
+    if (lbPrevBtn) lbPrevBtn.style.display = hasMultiple ? 'flex' : 'none';
+    if (lbNextBtn) lbNextBtn.style.display = hasMultiple ? 'flex' : 'none';
+
+    if (lbThumbs) {
+      lbThumbs.querySelectorAll('.lightbox-thumb-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', idx === lightboxIndex);
+      });
+    }
+  }
+
+  function openDesignLightbox(design) {
+    if (!lightbox) return;
+    const allImgs = [];
+    if (design.cover_image) allImgs.push(design.cover_image);
+    (design.gallery_images || []).forEach(g => {
+      if (g.image_path && !allImgs.includes(g.image_path)) {
+        allImgs.push(g.image_path);
+      }
+    });
+    if (!allImgs.length) return;
+
+    lightboxImages = allImgs;
+    lightboxIndex = 0;
+    if (lbCategory) lbCategory.textContent = design.category || 'Graphic Design';
+    if (lbTitle) lbTitle.textContent = design.title || 'Graphic Design';
+    if (lbDesc) lbDesc.textContent = design.description || '';
+
+    if (lbThumbs) {
+      lbThumbs.innerHTML = allImgs.length > 1
+        ? allImgs.map((src, i) => `
+          <button type="button" class="lightbox-thumb-btn ${i === 0 ? 'active' : ''}" data-idx="${i}" aria-label="View image ${i + 1}">
+            <img src="${escapeHtml(src)}" alt="Preview ${i + 1}">
+          </button>`).join('')
+        : '';
+
+      lbThumbs.querySelectorAll('.lightbox-thumb-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          lightboxIndex = Number(btn.dataset.idx);
+          updateLightboxFrame();
+        });
+      });
+    }
+
+    updateLightboxFrame();
+    lightbox.removeAttribute('inert');
+    lightbox.setAttribute('aria-hidden', 'false');
+    lightbox.classList.add('active');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeDesignLightbox() {
+    if (!lightbox) return;
+    lightbox.classList.remove('active');
+    lightbox.setAttribute('aria-hidden', 'true');
+    lightbox.setAttribute('inert', '');
+    document.body.style.overflow = '';
+  }
+
+  if (lbCloseBtn) lbCloseBtn.addEventListener('click', closeDesignLightbox);
+  if (lbPrevBtn) {
+    lbPrevBtn.addEventListener('click', () => {
+      if (!lightboxImages.length) return;
+      lightboxIndex = (lightboxIndex - 1 + lightboxImages.length) % lightboxImages.length;
+      updateLightboxFrame();
+    });
+  }
+  if (lbNextBtn) {
+    lbNextBtn.addEventListener('click', () => {
+      if (!lightboxImages.length) return;
+      lightboxIndex = (lightboxIndex + 1) % lightboxImages.length;
+      updateLightboxFrame();
+    });
+  }
+  if (lightbox) {
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) closeDesignLightbox();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!lightbox || !lightbox.classList.contains('active')) return;
+    if (e.key === 'Escape') closeDesignLightbox();
+    if (e.key === 'ArrowLeft' && lbPrevBtn) lbPrevBtn.click();
+    if (e.key === 'ArrowRight' && lbNextBtn) lbNextBtn.click();
+  });
+
+  // 7. DYNAMIC PORTFOLIO DATA LOADER (Website Development, Graphic Design & Site Settings)
+  function renderWebsiteProjectsFromAPI(projects) {
+    const grid = document.getElementById('website-projects-grid');
+    if (!grid) return;
+
+    if (!projects.length) {
+      grid.innerHTML = `
+        <div class="portfolio-empty-state">
+          <p>No published Website Development projects yet.</p>
+        </div>`;
+      return;
+    }
+
+    grid.innerHTML = projects.map((p, idx) => {
+      const panelId = `project-overview-panel-${p.id}`;
+      const techs = (p.technologies || []).map(t => `<span class="tech-tag">${escapeHtml(t)}</span>`).join('');
+      const features = (p.features || []).length
+        ? `<div class="project-features-box">
+            <h4 class="project-features-heading"><i class="fa-solid fa-list-check"></i> Key Platform Features</h4>
+            <ul class="project-features-grid">
+              ${p.features.map(f => `<li><i class="fa-solid fa-circle-check"></i> ${escapeHtml(f)}</li>`).join('')}
+            </ul>
+          </div>`
+        : '';
+
+      const thumbHtml = p.thumbnail
+        ? `<img src="${escapeHtml(p.thumbnail)}" alt="${escapeHtml(p.title)}" ${idx > 0 ? 'loading="lazy"' : ''} decoding="async" class="project-img">`
+        : `<div class="portfolio-empty-state" style="border:none;border-radius:0;"><i class="fa-solid fa-globe" style="font-size:2.5rem;color:var(--secondary);"></i></div>`;
+
+      return `
+        <div class="project-card featured-project-card" data-category="website" data-project-id="${p.id}">
+          <div class="project-img-wrapper">
+            ${thumbHtml}
+            <div class="project-overlay">
+              <button type="button" class="icon-btn toggle-overview-trigger" aria-label="Toggle Project Overview"><i class="fa-solid fa-eye"></i></button>
+              ${p.live_url ? `<a href="${escapeHtml(p.live_url)}" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Visit Live Website"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : ''}
+            </div>
+          </div>
+
+          <div class="project-content">
+            <div class="project-category">${idx === 0 ? 'Featured Project &bull; ' : ''}Website Development</div>
+            <h3 class="project-title">${escapeHtml(p.title)}</h3>
+
+            ${techs ? `<div class="project-tech">${techs}</div>` : ''}
+
+            <div class="project-actions">
+              ${p.live_url ? `<a href="${escapeHtml(p.live_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Visit Live Website &#8599;</a>` : ''}
+              ${p.github_url ? `<a href="${escapeHtml(p.github_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline"><i class="fa-brands fa-github"></i> GitHub</a>` : ''}
+              <button type="button" class="btn btn-outline js-overview-toggle" aria-expanded="false" aria-controls="${panelId}">
+                <span class="btn-label">Project Overview</span> <i class="fa-solid fa-chevron-down overview-chevron"></i>
+              </button>
+            </div>
+
+            <div class="project-overview-wrapper" id="${panelId}" aria-hidden="true" inert>
+              <div class="project-overview-inner">
+                <div class="project-overview-content">
+                  <div class="overview-section">
+                    <h4 class="overview-heading">Description</h4>
+                    <p class="project-desc">${escapeHtml(p.description)}</p>
+                  </div>
+                  ${features}
+                  <div class="overview-footer">
+                    <button type="button" class="btn btn-outline btn-sm js-overview-close">
+                      Show Less <i class="fa-solid fa-chevron-up"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    bindOverviewToggles(grid);
+  }
+
+  function renderGraphicDesignsFromAPI(designs) {
+    const grid = document.getElementById('graphic-designs-grid');
+    if (!grid) return;
+
+    if (!designs.length) {
+      grid.innerHTML = `
+        <div class="portfolio-empty-state">
+          <p>No published Graphic Design works yet.</p>
+        </div>`;
+      return;
+    }
+
+    grid.innerHTML = designs.map(d => {
+      const count = d.image_count || (d.cover_image ? 1 : 0);
+      return `
+        <article class="graphic-card" data-design-id="${d.id}" tabindex="0" role="button" aria-label="View ${escapeHtml(d.title)} gallery">
+          <div class="graphic-cover-wrap">
+            ${d.cover_image
+              ? `<img src="${escapeHtml(d.cover_image)}" alt="${escapeHtml(d.title)}" loading="lazy" decoding="async" class="graphic-cover-img">`
+              : `<div class="portfolio-empty-state" style="border:none;border-radius:0;"><i class="fa-solid fa-palette" style="font-size:2.5rem;color:var(--secondary);"></i></div>`}
+            ${count > 0 ? `<span class="gallery-count-badge"><i class="fa-solid fa-images"></i> ${count} ${count === 1 ? 'Image' : 'Images'}</span>` : ''}
+          </div>
+          <div class="graphic-card-body">
+            <div class="project-category">${escapeHtml(d.category || 'Graphic Design')}</div>
+            <h3 class="graphic-card-title">${escapeHtml(d.title)}</h3>
+            <p class="graphic-card-desc">${escapeHtml(d.description || '')}</p>
+            <div>
+              <span class="btn btn-outline btn-sm"><i class="fa-solid fa-expand"></i> View Design</span>
+            </div>
+          </div>
+        </article>`;
+    }).join('');
+
+    grid.querySelectorAll('.graphic-card').forEach(card => {
+      const designObj = designs.find(x => x.id === Number(card.dataset.designId));
+      if (!designObj) return;
+      card.addEventListener('click', () => openDesignLightbox(designObj));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openDesignLightbox(designObj);
+        }
+      });
+    });
+  }
+
+  async function hydratePortfolioFromBackend() {
+    // Website Development Projects
+    try {
+      const res = await fetch(`${API_BASE}/website-projects/`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.projects)) {
+          renderWebsiteProjectsFromAPI(data.projects);
+        }
+      }
+    } catch {
+      // Static HTML fallback remains intact when served without backend
+    }
+
+    // Graphic Design Works
+    try {
+      const res = await fetch(`${API_BASE}/graphic-designs/`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.designs)) {
+          renderGraphicDesignsFromAPI(data.designs);
+        }
+      }
+    } catch {
+      const grid = document.getElementById('graphic-designs-grid');
+      if (grid) {
+        grid.innerHTML = '<div class="portfolio-empty-state"><p>Start the local Django backend to load Graphic Design works.</p></div>';
+      }
+    }
+
+    // Site Settings sync (non-destructive)
+    try {
+      const res = await fetch(`${API_BASE}/site-settings/`);
+      if (res.ok) {
+        const s = await res.json();
+        const emailText = document.querySelector('#contact .contact-info-item:nth-child(1) p');
+        const locText = document.querySelector('#contact .contact-info-item:nth-child(2) p');
+        const availText = document.querySelector('#contact .contact-info-item:nth-child(3) p');
+        if (emailText && s.contact_email) emailText.textContent = s.contact_email;
+        if (locText && s.location) locText.textContent = s.location;
+        if (availText && s.availability) availText.textContent = s.availability;
+      }
+    } catch {
+      // Ignore if backend offline
+    }
+  }
+
+  hydratePortfolioFromBackend();
+
+  // 8. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
   const contactForm = document.getElementById('contact-form');
   const toast = document.getElementById('toast');
 

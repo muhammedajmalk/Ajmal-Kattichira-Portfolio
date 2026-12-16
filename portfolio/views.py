@@ -1,0 +1,674 @@
+import mimetypes
+from datetime import datetime
+from pathlib import Path
+
+from django.conf import settings
+from django.http import FileResponse, Http404
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from PIL import Image
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .auth import IsPortfolioAdmin, extract_session_token
+from .models import (
+    ActivityLog,
+    Admin,
+    AdminSession,
+    GraphicDesign,
+    GraphicDesignImage,
+    SiteSettings,
+    WebsiteProject,
+)
+from .serializers import (
+    ActivityLogSerializer,
+    AdminSerializer,
+    GraphicDesignImageSerializer,
+    GraphicDesignSerializer,
+    SiteSettingsSerializer,
+    WebsiteProjectSerializer,
+)
+from .validators import UPLOAD_FOLDERS, delete_uploaded_image, save_uploaded_image
+
+
+def is_admin_request(request) -> bool:
+    return isinstance(request.user, Admin) and request.user.is_active
+
+
+def log_activity(admin, action: str, entity_type: str, entity_title: str, details: str = '') -> None:
+    ActivityLog.objects.create(
+        admin=admin if isinstance(admin, Admin) else None,
+        action=action,
+        entity_type=entity_type,
+        entity_title=entity_title[:200],
+        details=details[:300],
+    )
+
+
+def parse_bool_field(value, default: bool = True) -> bool:
+    if value is None or value == '':
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def parse_int_field(value, default: int = 0) -> int:
+    if value is None or value == '':
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+# =============================================================================
+# STATIC & SPA PAGE VIEWS (Preserves existing frontend + serves /admin)
+# =============================================================================
+
+def serve_file_from_base(relative_path: str):
+    base = Path(settings.BASE_DIR).resolve()
+    target = (base / relative_path).resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        raise Http404('Invalid path')
+    if not target.is_file():
+        raise Http404('File not found')
+    content_type, _ = mimetypes.guess_type(str(target))
+    if target.suffix == '.webmanifest':
+        content_type = 'application/manifest+json; charset=utf-8'
+    elif target.suffix == '.ico':
+        content_type = 'image/vnd.microsoft.icon'
+    return FileResponse(open(target, 'rb'), content_type=content_type or 'application/octet-stream')
+
+
+def portfolio_home_view(request):
+    return serve_file_from_base('index.html')
+
+
+def admin_panel_view(request, subpath=''):
+    return serve_file_from_base('admin_panel/index.html')
+
+
+def admin_asset_view(request, filename: str):
+    if filename not in ('admin.css', 'admin.js'):
+        raise Http404('Asset not found')
+    return serve_file_from_base(f'admin_panel/{filename}')
+
+
+def root_static_file_view(request, filename: str):
+    allowed_root = {
+        'styles.css',
+        'main.js',
+        'favicon.ico',
+        'og-image.jpg',
+        'robots.txt',
+        'sitemap.xml',
+        'site.webmanifest',
+    }
+    if filename not in allowed_root:
+        raise Http404('File not found')
+    return serve_file_from_base(filename)
+
+
+def portfolio_asset_view(request, filepath: str):
+    return serve_file_from_base(f'assets/{filepath}')
+
+
+def media_file_view(request, filepath: str):
+    media_root = Path(settings.MEDIA_ROOT).resolve()
+    target = (media_root / filepath).resolve()
+    try:
+        target.relative_to(media_root)
+    except ValueError:
+        raise Http404('Invalid media path')
+    if not target.is_file():
+        raise Http404('Media file not found')
+    content_type, _ = mimetypes.guess_type(str(target))
+    return FileResponse(open(target, 'rb'), content_type=content_type or 'application/octet-stream')
+
+
+# =============================================================================
+# ADMIN AUTHENTICATION & DASHBOARD STATS
+# =============================================================================
+
+class AdminLoginView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        username = str(request.data.get('username', '')).strip()
+        password = str(request.data.get('password', ''))
+
+        if not username or not password:
+            return Response(
+                {'detail': 'Username and password are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        admin = Admin.objects.filter(username__iexact=username, is_active=True).first()
+        if not admin or not admin.check_password(password):
+            return Response(
+                {'detail': 'Invalid username or password.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        # Clean up expired sessions for this admin
+        AdminSession.objects.filter(admin=admin, expires_at__lte=timezone.now()).delete()
+        session = AdminSession.create_for_admin(admin, request=request)
+        admin.last_login = timezone.now()
+        admin.save(update_fields=['last_login'])
+
+        log_activity(admin, 'login', 'auth', admin.username, 'Signed in to Admin Dashboard')
+
+        response = Response(
+            {
+                'message': 'Login successful.',
+                'admin': AdminSerializer(admin).data,
+                'token': session.token,
+            },
+            status=status.HTTP_200_OK,
+        )
+        cookie_name = getattr(settings, 'ADMIN_SESSION_COOKIE_NAME', 'ajmal_admin_session')
+        max_age = getattr(settings, 'ADMIN_SESSION_HOURS', 24) * 3600
+        response.set_cookie(
+            key=cookie_name,
+            value=session.token,
+            max_age=max_age,
+            httponly=True,
+            secure=not settings.DEBUG,
+            samesite='Lax',
+            path='/',
+        )
+        return response
+
+
+class AdminLogoutView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token = extract_session_token(request)
+        if token:
+            session = AdminSession.objects.select_related('admin').filter(token=token).first()
+            if session:
+                log_activity(session.admin, 'logout', 'auth', session.admin.username, 'Signed out')
+                session.delete()
+
+        response = Response({'message': 'Logged out successfully.'}, status=status.HTTP_200_OK)
+        cookie_name = getattr(settings, 'ADMIN_SESSION_COOKIE_NAME', 'ajmal_admin_session')
+        response.delete_cookie(cookie_name, path='/')
+        return response
+
+
+class AdminMeView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def get(self, request):
+        return Response({'authenticated': True, 'admin': AdminSerializer(request.user).data})
+
+
+class AdminDashboardStatsView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def get(self, request):
+        total_website = WebsiteProject.objects.count()
+        published_website = WebsiteProject.objects.filter(is_published=True).count()
+        total_graphic = GraphicDesign.objects.count()
+        published_graphic = GraphicDesign.objects.filter(is_published=True).count()
+
+        # Total uploaded posters = graphic design covers + all gallery poster images
+        covers_count = GraphicDesign.objects.exclude(cover_image='').count()
+        gallery_count = GraphicDesignImage.objects.count()
+        total_posters = covers_count + gallery_count
+
+        recent_activities = ActivityLogSerializer(ActivityLog.objects.all()[:12], many=True).data
+
+        return Response(
+            {
+                'total_website_projects': total_website,
+                'published_website_projects': published_website,
+                'total_graphic_designs': total_graphic,
+                'published_graphic_designs': published_graphic,
+                'total_uploaded_posters': total_posters,
+                'total_published_projects': published_website + published_graphic,
+                'recent_activities': recent_activities,
+            }
+        )
+
+
+# =============================================================================
+# WEBSITE DEVELOPMENT PROJECTS API
+# =============================================================================
+
+class WebsiteProjectListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsPortfolioAdmin()]
+
+    def get(self, request):
+        qs = WebsiteProject.objects.all()
+        if not (is_admin_request(request) and request.query_params.get('scope') == 'admin'):
+            qs = qs.filter(is_published=True)
+        serializer = WebsiteProjectSerializer(qs, many=True)
+        return Response({'projects': serializer.data, 'count': len(serializer.data)})
+
+    def post(self, request):
+        data = request.data.copy()
+
+        # Handle thumbnail upload if provided
+        thumbnail_file = request.FILES.get('thumbnail_file') or request.FILES.get('thumbnail')
+        if thumbnail_file:
+            saved_path = save_uploaded_image(thumbnail_file, 'website_projects')
+            data['thumbnail'] = saved_path
+
+        if 'is_published' in data:
+            data['is_published'] = parse_bool_field(data.get('is_published'), True)
+        if 'display_order' in data:
+            data['display_order'] = parse_int_field(data.get('display_order'), 0)
+
+        serializer = WebsiteProjectSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        project = serializer.save()
+
+        log_activity(
+            request.user,
+            'created',
+            'website_project',
+            project.title,
+            'Published' if project.is_published else 'Saved as draft',
+        )
+        return Response(WebsiteProjectSerializer(project).data, status=status.HTTP_201_CREATED)
+
+
+class WebsiteProjectDetailView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsPortfolioAdmin()]
+
+    def get_object(self, request, pk: int) -> WebsiteProject:
+        project = get_object_or_404(WebsiteProject, pk=pk)
+        if not project.is_published and not is_admin_request(request):
+            raise Http404('Project not found')
+        return project
+
+    def get(self, request, pk: int):
+        project = self.get_object(request, pk)
+        return Response(WebsiteProjectSerializer(project).data)
+
+    def _update(self, request, pk: int, partial: bool):
+        project = get_object_or_404(WebsiteProject, pk=pk)
+        old_thumbnail = project.thumbnail
+        data = request.data.copy()
+
+        thumbnail_file = request.FILES.get('thumbnail_file') or request.FILES.get('thumbnail')
+        if thumbnail_file:
+            saved_path = save_uploaded_image(thumbnail_file, 'website_projects')
+            data['thumbnail'] = saved_path
+        elif 'thumbnail' in data and not isinstance(data.get('thumbnail'), str):
+            data.pop('thumbnail', None)
+
+        if 'is_published' in data:
+            data['is_published'] = parse_bool_field(data.get('is_published'), project.is_published)
+        if 'display_order' in data:
+            data['display_order'] = parse_int_field(data.get('display_order'), project.display_order)
+
+        serializer = WebsiteProjectSerializer(project, data=data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+
+        if thumbnail_file and old_thumbnail and old_thumbnail != updated.thumbnail:
+            delete_uploaded_image(old_thumbnail)
+
+        log_activity(
+            request.user,
+            'updated',
+            'website_project',
+            updated.title,
+            'Published' if updated.is_published else 'Unpublished',
+        )
+        return Response(WebsiteProjectSerializer(updated).data)
+
+    def put(self, request, pk: int):
+        return self._update(request, pk, partial=True)
+
+    def patch(self, request, pk: int):
+        return self._update(request, pk, partial=True)
+
+    def delete(self, request, pk: int):
+        project = get_object_or_404(WebsiteProject, pk=pk)
+        title = project.title
+        old_thumbnail = project.thumbnail
+        project.delete()
+        delete_uploaded_image(old_thumbnail)
+        log_activity(request.user, 'deleted', 'website_project', title, 'Removed website project')
+        return Response({'message': f'Website project "{title}" deleted.'}, status=status.HTTP_200_OK)
+
+
+class WebsiteProjectReorderView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request):
+        items = request.data.get('order', [])
+        if not isinstance(items, list):
+            raise ValidationError({'order': 'Must be a list of {id, display_order} objects.'})
+        for entry in items:
+            pid = entry.get('id')
+            order = parse_int_field(entry.get('display_order'), 0)
+            if pid is not None:
+                WebsiteProject.objects.filter(pk=pid).update(display_order=order)
+        log_activity(request.user, 'reordered', 'website_project', 'Website Projects', f'Updated order for {len(items)} items')
+        return Response({'message': 'Display order updated.'})
+
+
+# =============================================================================
+# GRAPHIC DESIGN & POSTERS API
+# =============================================================================
+
+class GraphicDesignListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsPortfolioAdmin()]
+
+    def get(self, request):
+        qs = GraphicDesign.objects.prefetch_related('gallery_images').all()
+        if not (is_admin_request(request) and request.query_params.get('scope') == 'admin'):
+            qs = qs.filter(is_published=True)
+        category = request.query_params.get('category', '').strip()
+        if category and category.lower() != 'all':
+            qs = qs.filter(category__iexact=category)
+        serializer = GraphicDesignSerializer(qs, many=True)
+        return Response({'designs': serializer.data, 'count': len(serializer.data)})
+
+    def post(self, request):
+        data = request.data.copy()
+
+        cover_file = request.FILES.get('cover_image_file') or request.FILES.get('cover_image')
+        if cover_file:
+            data['cover_image'] = save_uploaded_image(cover_file, 'graphic_covers')
+
+        if 'is_published' in data:
+            data['is_published'] = parse_bool_field(data.get('is_published'), True)
+        if 'display_order' in data:
+            data['display_order'] = parse_int_field(data.get('display_order'), 0)
+
+        serializer = GraphicDesignSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        design = serializer.save()
+
+        # Save multiple uploaded gallery images if provided
+        gallery_files = request.FILES.getlist('gallery_images') + request.FILES.getlist('gallery_images[]')
+        for idx, img_file in enumerate(gallery_files):
+            saved_path = save_uploaded_image(img_file, 'graphic_gallery')
+            GraphicDesignImage.objects.create(
+                design=design,
+                image_path=saved_path,
+                display_order=idx,
+            )
+
+        # If no cover was given explicitly but gallery images were uploaded, promote first gallery image as cover preview
+        if not design.cover_image and design.gallery_images.exists():
+            first_img = design.gallery_images.first()
+            design.cover_image = first_img.image_path
+            design.save(update_fields=['cover_image'])
+
+        log_activity(
+            request.user,
+            'created',
+            'graphic_design',
+            design.title,
+            f'Category: {design.category} ({len(gallery_files)} gallery image(s))',
+        )
+        return Response(GraphicDesignSerializer(design).data, status=status.HTTP_201_CREATED)
+
+
+class GraphicDesignDetailView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsPortfolioAdmin()]
+
+    def get_object(self, request, pk: int) -> GraphicDesign:
+        design = get_object_or_404(GraphicDesign.objects.prefetch_related('gallery_images'), pk=pk)
+        if not design.is_published and not is_admin_request(request):
+            raise Http404('Design not found')
+        return design
+
+    def get(self, request, pk: int):
+        design = self.get_object(request, pk)
+        return Response(GraphicDesignSerializer(design).data)
+
+    def _update(self, request, pk: int, partial: bool):
+        design = get_object_or_404(GraphicDesign.objects.prefetch_related('gallery_images'), pk=pk)
+        old_cover = design.cover_image
+        data = request.data.copy()
+
+        cover_file = request.FILES.get('cover_image_file') or request.FILES.get('cover_image')
+        if cover_file:
+            data['cover_image'] = save_uploaded_image(cover_file, 'graphic_covers')
+        elif 'cover_image' in data and not isinstance(data.get('cover_image'), str):
+            data.pop('cover_image', None)
+
+        if 'is_published' in data:
+            data['is_published'] = parse_bool_field(data.get('is_published'), design.is_published)
+        if 'display_order' in data:
+            data['display_order'] = parse_int_field(data.get('display_order'), design.display_order)
+
+        serializer = GraphicDesignSerializer(design, data=data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+
+        if cover_file and old_cover and old_cover != updated.cover_image:
+            # Only delete old cover if it is not also referenced in gallery_images
+            if not updated.gallery_images.filter(image_path=old_cover).exists():
+                delete_uploaded_image(old_cover)
+
+        # Append any newly uploaded gallery images
+        gallery_files = request.FILES.getlist('gallery_images') + request.FILES.getlist('gallery_images[]')
+        existing_count = updated.gallery_images.count()
+        for idx, img_file in enumerate(gallery_files):
+            saved_path = save_uploaded_image(img_file, 'graphic_gallery')
+            GraphicDesignImage.objects.create(
+                design=updated,
+                image_path=saved_path,
+                display_order=existing_count + idx,
+            )
+
+        log_activity(
+            request.user,
+            'updated',
+            'graphic_design',
+            updated.title,
+            'Published' if updated.is_published else 'Unpublished',
+        )
+        return Response(GraphicDesignSerializer(updated).data)
+
+    def put(self, request, pk: int):
+        return self._update(request, pk, partial=True)
+
+    def patch(self, request, pk: int):
+        return self._update(request, pk, partial=True)
+
+    def delete(self, request, pk: int):
+        design = get_object_or_404(GraphicDesign.objects.prefetch_related('gallery_images'), pk=pk)
+        title = design.title
+        paths_to_remove = [img.image_path for img in design.gallery_images.all()]
+        if design.cover_image:
+            paths_to_remove.append(design.cover_image)
+        design.delete()
+        for p in set(paths_to_remove):
+            delete_uploaded_image(p)
+        log_activity(request.user, 'deleted', 'graphic_design', title, 'Removed graphic design & gallery images')
+        return Response({'message': f'Graphic design "{title}" deleted.'}, status=status.HTTP_200_OK)
+
+
+class GraphicDesignGalleryUploadView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request, pk: int):
+        design = get_object_or_404(GraphicDesign, pk=pk)
+        files = request.FILES.getlist('images') + request.FILES.getlist('gallery_images') + request.FILES.getlist('gallery_images[]')
+        if not files:
+            raise ValidationError({'images': 'Please upload at least one image file.'})
+
+        existing_count = design.gallery_images.count()
+        created = []
+        for idx, img_file in enumerate(files):
+            saved_path = save_uploaded_image(img_file, 'graphic_gallery')
+            img_obj = GraphicDesignImage.objects.create(
+                design=design,
+                image_path=saved_path,
+                caption=str(request.data.get('caption', '')).strip()[:255],
+                display_order=existing_count + idx,
+            )
+            created.append(img_obj)
+
+        log_activity(
+            request.user,
+            'uploaded',
+            'graphic_design',
+            design.title,
+            f'Added {len(created)} gallery image(s)',
+        )
+        return Response(
+            {'images': GraphicDesignImageSerializer(created, many=True).data},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class GraphicDesignGalleryDeleteView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def delete(self, request, pk: int, image_id: int):
+        design = get_object_or_404(GraphicDesign, pk=pk)
+        img_obj = get_object_or_404(GraphicDesignImage, pk=image_id, design=design)
+        path = img_obj.image_path
+        img_obj.delete()
+        if design.cover_image != path:
+            delete_uploaded_image(path)
+        log_activity(request.user, 'deleted', 'media', design.title, 'Removed gallery image')
+        return Response({'message': 'Gallery image deleted.'})
+
+
+class GraphicDesignReorderView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request):
+        items = request.data.get('order', [])
+        if not isinstance(items, list):
+            raise ValidationError({'order': 'Must be a list of {id, display_order} objects.'})
+        for entry in items:
+            did = entry.get('id')
+            order = parse_int_field(entry.get('display_order'), 0)
+            if did is not None:
+                GraphicDesign.objects.filter(pk=did).update(display_order=order)
+        log_activity(request.user, 'reordered', 'graphic_design', 'Graphic Designs', f'Updated order for {len(items)} items')
+        return Response({'message': 'Display order updated.'})
+
+
+# =============================================================================
+# MEDIA LIBRARY API
+# =============================================================================
+
+class AdminMediaLibraryView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def get(self, request):
+        media_root = Path(settings.MEDIA_ROOT)
+        used_paths = set(WebsiteProject.objects.values_list('thumbnail', flat=True))
+        used_paths.update(GraphicDesign.objects.values_list('cover_image', flat=True))
+        used_paths.update(GraphicDesignImage.objects.values_list('image_path', flat=True))
+
+        items = []
+        for folder_key, rel_dir in UPLOAD_FOLDERS.items():
+            folder_path = media_root / rel_dir
+            if not folder_path.exists():
+                continue
+            for file_path in sorted(folder_path.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if not file_path.is_file():
+                    continue
+                url_path = f'/media/{rel_dir}/{file_path.name}'
+                stat = file_path.stat()
+                dims = ''
+                try:
+                    with Image.open(file_path) as im:
+                        dims = f'{im.width}x{im.height}'
+                except Exception:
+                    dims = ''
+                items.append(
+                    {
+                        'name': file_path.name,
+                        'url': url_path,
+                        'folder': folder_key,
+                        'size_bytes': stat.st_size,
+                        'dimensions': dims,
+                        'in_use': url_path in used_paths,
+                        'modified_at': datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                    }
+                )
+
+        return Response({'media': items, 'count': len(items)})
+
+    def post(self, request):
+        folder_key = str(request.data.get('folder', 'graphic_gallery')).strip()
+        if folder_key not in UPLOAD_FOLDERS:
+            folder_key = 'graphic_gallery'
+        files = request.FILES.getlist('files') + request.FILES.getlist('file')
+        if not files:
+            raise ValidationError({'files': 'Please select at least one image to upload.'})
+
+        uploaded = []
+        for f in files:
+            url_path = save_uploaded_image(f, folder_key)
+            uploaded.append({'url': url_path, 'folder': folder_key, 'name': Path(url_path).name})
+
+        log_activity(request.user, 'uploaded', 'media', f'{len(uploaded)} file(s)', f'Folder: {folder_key}')
+        return Response({'uploaded': uploaded}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request):
+        url_path = str(request.data.get('url', '') or request.query_params.get('url', '')).strip()
+        if not url_path.startswith('/media/uploads/'):
+            raise ValidationError({'url': 'Invalid media file path.'})
+
+        # Detach from records if referenced
+        WebsiteProject.objects.filter(thumbnail=url_path).update(thumbnail='')
+        GraphicDesign.objects.filter(cover_image=url_path).update(cover_image='')
+        GraphicDesignImage.objects.filter(image_path=url_path).delete()
+
+        deleted = delete_uploaded_image(url_path)
+        if not deleted:
+            return Response({'detail': 'File not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        log_activity(request.user, 'deleted', 'media', Path(url_path).name, 'Deleted from Media Library')
+        return Response({'message': 'Media file deleted.'})
+
+
+# =============================================================================
+# SITE SETTINGS API
+# =============================================================================
+
+class SiteSettingsView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsPortfolioAdmin()]
+
+    def get(self, request):
+        settings_obj = SiteSettings.get_solo()
+        return Response(SiteSettingsSerializer(settings_obj).data)
+
+    def put(self, request):
+        settings_obj = SiteSettings.get_solo()
+        serializer = SiteSettingsSerializer(settings_obj, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+        log_activity(request.user, 'updated', 'settings', 'Site Settings', 'Updated portfolio site settings')
+        return Response(SiteSettingsSerializer(updated).data)
+
+    def patch(self, request):
+        return self.put(request)

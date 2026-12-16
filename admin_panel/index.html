@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin Dashboard | Ajmal Kattichira Portfolio</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48x48.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/admin-assets/admin.css">
+</head>
+<body>
+
+  <!-- LOADING SPLASH -->
+  <div id="auth-loading" class="auth-loading">
+    <div class="spinner"></div>
+    <p>Verifying admin session...</p>
+  </div>
+
+  <!-- 1. SEPARATE ADMIN LOGIN VIEW -->
+  <section id="login-view" class="login-view hidden" aria-label="Admin Login">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="brand-badge">&lt;/&gt;</span>
+        <div>
+          <h1>Ajmal Kattichira</h1>
+          <p>Portfolio Admin Control Center</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form" autocomplete="on">
+        <div class="field-group">
+          <label for="login-username">Username</label>
+          <div class="input-wrap">
+            <i class="fa-solid fa-user"></i>
+            <input type="text" id="login-username" name="username" placeholder="Enter admin username" required autocomplete="username">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="login-password">Password</label>
+          <div class="input-wrap">
+            <i class="fa-solid fa-lock"></i>
+            <input type="password" id="login-password" name="password" placeholder="Enter admin password" required autocomplete="current-password">
+            <button type="button" id="toggle-password-btn" class="icon-inline-btn" aria-label="Show password">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="login-error" class="form-alert hidden" role="alert"></div>
+
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full">
+          <span class="btn-text">Sign In to Dashboard</span>
+          <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <a href="/" class="back-site-link">
+          <i class="fa-solid fa-arrow-left"></i> Back to Public Portfolio
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. AUTHENTICATED ADMIN DASHBOARD SHELL -->
+  <div id="dashboard-shell" class="admin-shell hidden">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar -->
+    <aside id="admin-sidebar" class="sidebar" aria-label="Admin Navigation">
+      <div class="sidebar-header">
+        <a href="/admin" class="sidebar-brand">
+          <span class="brand-badge">&lt;/&gt;</span>
+          <div class="brand-text">
+            <strong>Ajmal Admin</strong>
+            <span>Portfolio CMS</span>
+          </div>
+        </a>
+        <button type="button" id="sidebar-close-btn" class="sidebar-close-btn" aria-label="Close Sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item active" data-page="dashboard">
+          <i class="fa-solid fa-chart-line"></i>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-page="website">
+          <i class="fa-solid fa-laptop-code"></i>
+          <span>Website Development</span>
+        </button>
+        <button type="button" class="nav-item" data-page="graphic">
+          <i class="fa-solid fa-palette"></i>
+          <span>Graphic Design</span>
+        </button>
+        <button type="button" class="nav-item" data-page="media">
+          <i class="fa-solid fa-images"></i>
+          <span>Media Library</span>
+        </button>
+        <button type="button" class="nav-item" data-page="settings">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Site Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="/" target="_blank" rel="noopener noreferrer" class="nav-item nav-item-subtle">
+          <i class="fa-solid fa-arrow-up-right-from-square"></i>
+          <span>View Live Portfolio</span>
+        </a>
+        <button type="button" id="logout-btn" class="nav-item nav-item-danger">
+          <i class="fa-solid fa-right-from-bracket"></i>
+          <span>Logout</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="admin-main">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="sidebar-open-btn" class="mobile-menu-btn" aria-label="Open Navigation">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div>
+            <h2 id="page-title" class="topbar-title">Dashboard</h2>
+            <p id="page-subtitle" class="topbar-subtitle">Overview of your portfolio content and recent updates</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="admin-pill">
+            <img src="/assets/My_Photo_Potriet.jpg" alt="Admin" class="admin-avatar">
+            <div class="admin-meta">
+              <strong id="admin-display-name">Admin</strong>
+              <span id="admin-display-username">@admin</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Page Content Views -->
+      <main class="admin-content">
+
+        <!-- PAGE 1: DASHBOARD OVERVIEW -->
+        <section id="page-dashboard" class="admin-page">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon icon-indigo"><i class="fa-solid fa-laptop-code"></i></div>
+              <div class="stat-body">
+                <span class="stat-label">Website Projects</span>
+                <strong id="stat-website" class="stat-value">0</strong>
+                <span id="stat-website-sub" class="stat-sub">0 published</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon icon-cyan"><i class="fa-solid fa-palette"></i></div>
+              <div class="stat-body">
+                <span class="stat-label">Graphic Designs</span>
+                <strong id="stat-graphic" class="stat-value">0</strong>
+                <span id="stat-graphic-sub" class="stat-sub">0 published</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon icon-amber"><i class="fa-solid fa-images"></i></div>
+              <div class="stat-body">
+                <span class="stat-label">Uploaded Posters</span>
+                <strong id="stat-posters" class="stat-value">0</strong>
+                <span class="stat-sub">Covers &amp; gallery images</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon icon-emerald"><i class="fa-solid fa-globe"></i></div>
+              <div class="stat-body">
+                <span class="stat-label">Published Projects</span>
+                <strong id="stat-published" class="stat-value">0</strong>
+                <span class="stat-sub">Visible on portfolio</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="dashboard-columns">
+            <div class="panel">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-bolt"></i> Quick Actions</h3>
+              </div>
+              <div class="quick-actions-grid">
+                <button type="button" class="quick-action-btn" id="qa-add-website">
+                  <i class="fa-solid fa-plus-circle"></i>
+                  <div>
+                    <strong>Add Website Project</strong>
+                    <span>Publish a new web development showcase</span>
+                  </div>
+                </button>
+                <button type="button" class="quick-action-btn" id="qa-add-graphic">
+                  <i class="fa-solid fa-cloud-arrow-up"></i>
+                  <div>
+                    <strong>Upload Graphic Design</strong>
+                    <span>Add posters, covers &amp; multi-image galleries</span>
+                  </div>
+                </button>
+                <button type="button" class="quick-action-btn" id="qa-media-library">
+                  <i class="fa-solid fa-photo-film"></i>
+                  <div>
+                    <strong>Open Media Library</strong>
+                    <span>Manage and organize uploaded assets</span>
+                  </div>
+                </button>
+                <button type="button" class="quick-action-btn" id="qa-site-settings">
+                  <i class="fa-solid fa-sliders"></i>
+                  <div>
+                    <strong>Edit Site Settings</strong>
+                    <span>Update contact info, bio &amp; social links</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h3><i class="fa-solid fa-clock-rotate-left"></i> Recent Activities</h3>
+                <button type="button" id="refresh-dashboard-btn" class="btn btn-outline btn-xs">
+                  <i class="fa-solid fa-rotate"></i> Refresh
+                </button>
+              </div>
+              <div id="recent-activities-list" class="activity-list">
+                <div class="empty-state-inline">Loading recent activities...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 2: WEBSITE DEVELOPMENT MANAGEMENT -->
+        <section id="page-website" class="admin-page hidden">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div class="search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="search" id="website-search" placeholder="Search website projects...">
+              </div>
+              <select id="website-status-filter" class="select-input">
+                <option value="all">All Status</option>
+                <option value="published">Published Only</option>
+                <option value="draft">Unpublished Only</option>
+              </select>
+            </div>
+            <button type="button" id="add-website-btn" class="btn btn-primary">
+              <i class="fa-solid fa-plus"></i> Add Website Project
+            </button>
+          </div>
+
+          <div id="website-list-container" class="items-grid"></div>
+        </section>
+
+        <!-- PAGE 3: GRAPHIC DESIGN MANAGEMENT -->
+        <section id="page-graphic" class="admin-page hidden">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div class="search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="search" id="graphic-search" placeholder="Search graphic designs & posters...">
+              </div>
+              <select id="graphic-status-filter" class="select-input">
+                <option value="all">All Status</option>
+                <option value="published">Published Only</option>
+                <option value="draft">Unpublished Only</option>
+              </select>
+            </div>
+            <button type="button" id="add-graphic-btn" class="btn btn-primary">
+              <i class="fa-solid fa-plus"></i> Add Graphic Design
+            </button>
+          </div>
+
+          <div id="graphic-list-container" class="items-grid"></div>
+        </section>
+
+        <!-- PAGE 4: MEDIA LIBRARY -->
+        <section id="page-media" class="admin-page hidden">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <select id="media-folder-filter" class="select-input">
+                <option value="all">All Upload Folders</option>
+                <option value="website_projects">Website Projects</option>
+                <option value="graphic_covers">Graphic Design Covers</option>
+                <option value="graphic_gallery">Graphic Design Gallery / Posters</option>
+              </select>
+            </div>
+            <div class="media-upload-bar">
+              <select id="media-upload-folder" class="select-input">
+                <option value="graphic_gallery">Upload to: Graphic Gallery</option>
+                <option value="graphic_covers">Upload to: Graphic Covers</option>
+                <option value="website_projects">Upload to: Website Projects</option>
+              </select>
+              <label for="media-direct-upload" class="btn btn-primary">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Images
+              </label>
+              <input type="file" id="media-direct-upload" accept=".jpg,.jpeg,.png,.webp" multiple hidden>
+            </div>
+          </div>
+
+          <div id="media-grid-container" class="media-grid"></div>
+        </section>
+
+        <!-- PAGE 5: SITE SETTINGS -->
+        <section id="page-settings" class="admin-page hidden">
+          <div class="panel settings-panel">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-sliders"></i> Portfolio Site Settings</h3>
+              <span class="muted-note">Changes sync dynamically with the public portfolio</span>
+            </div>
+
+            <form id="settings-form" class="admin-form">
+              <div class="form-row">
+                <div class="field-group">
+                  <label for="set-site-name">Site / Owner Name</label>
+                  <input type="text" id="set-site-name" name="site_name" required>
+                </div>
+                <div class="field-group">
+                  <label for="set-tagline">Hero Tagline</label>
+                  <input type="text" id="set-tagline" name="tagline" required>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="set-hero-bio">Hero Bio</label>
+                <textarea id="set-hero-bio" name="hero_bio" rows="3" required></textarea>
+              </div>
+
+              <div class="form-row">
+                <div class="field-group">
+                  <label for="set-email">Contact Email</label>
+                  <input type="email" id="set-email" name="contact_email" required>
+                </div>
+                <div class="field-group">
+                  <label for="set-location">Location</label>
+                  <input type="text" id="set-location" name="location" required>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="set-availability">Work Availability</label>
+                <input type="text" id="set-availability" name="availability" required>
+              </div>
+
+              <div class="form-row-3">
+                <div class="field-group">
+                  <label for="set-github">GitHub URL</label>
+                  <input type="url" id="set-github" name="github_url">
+                </div>
+                <div class="field-group">
+                  <label for="set-linkedin">LinkedIn URL</label>
+                  <input type="url" id="set-linkedin" name="linkedin_url">
+                </div>
+                <div class="field-group">
+                  <label for="set-instagram">Instagram URL</label>
+                  <input type="url" id="set-instagram" name="instagram_url">
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="save-settings-btn" class="btn btn-primary">
+                  <i class="fa-solid fa-floppy-disk"></i> Save Site Settings
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT WEBSITE PROJECT -->
+  <div id="website-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="website-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="website-modal-title">Add Website Project</h3>
+        <button type="button" class="modal-close" data-close-modal="website-modal" aria-label="Close">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="website-form" class="admin-form">
+        <input type="hidden" id="web-id">
+
+        <div class="field-group">
+          <label for="web-title">Project Title *</label>
+          <input type="text" id="web-title" required placeholder="e.g. Anwar Alumni Conclave 2026">
+        </div>
+
+        <div class="field-group">
+          <label for="web-description">Project Description *</label>
+          <textarea id="web-description" rows="4" required placeholder="Describe the project purpose, architecture, and impact..."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="field-group">
+            <label for="web-technologies">Technologies Used (comma-separated)</label>
+            <input type="text" id="web-technologies" placeholder="HTML, CSS, JavaScript, Python, Django">
+          </div>
+          <div class="field-group">
+            <label for="web-order">Display Order</label>
+            <input type="number" id="web-order" value="0" min="0">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="web-features">Key Platform Features (one per line, optional)</label>
+          <textarea id="web-features" rows="4" placeholder="Online Registration&#10;QR Ticket Verification&#10;Admin Dashboard"></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="field-group">
+            <label for="web-live-url">Live Website URL</label>
+            <input type="url" id="web-live-url" placeholder="https://example.com/">
+          </div>
+          <div class="field-group">
+            <label for="web-github-url">GitHub Repository URL</label>
+            <input type="url" id="web-github-url" placeholder="https://github.com/username/repo">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="web-thumbnail-file">Thumbnail Image (JPG, PNG, WEBP — max 10MB)</label>
+          <div class="upload-dropzone">
+            <input type="file" id="web-thumbnail-file" accept=".jpg,.jpeg,.png,.webp">
+            <div class="upload-hint">
+              <i class="fa-solid fa-cloud-arrow-up"></i>
+              <span>Click or choose an image file to upload / replace thumbnail</span>
+            </div>
+          </div>
+          <div id="web-thumbnail-preview" class="single-preview hidden"></div>
+        </div>
+
+        <div class="field-group checkbox-group">
+          <label class="switch-label">
+            <input type="checkbox" id="web-published" checked>
+            <span>Publish immediately on public portfolio</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="website-modal">Cancel</button>
+          <button type="submit" id="web-submit-btn" class="btn btn-primary">
+            <i class="fa-solid fa-floppy-disk"></i> Save Website Project
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT GRAPHIC DESIGN -->
+  <div id="graphic-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="graphic-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="graphic-modal-title">Add Graphic Design</h3>
+        <button type="button" class="modal-close" data-close-modal="graphic-modal" aria-label="Close">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="graphic-form" class="admin-form">
+        <input type="hidden" id="gfx-id">
+
+        <div class="form-row">
+          <div class="field-group">
+            <label for="gfx-title">Design Title *</label>
+            <input type="text" id="gfx-title" required placeholder="e.g. Event Promotional Poster Series">
+          </div>
+          <div class="field-group">
+            <label for="gfx-category">Design Category *</label>
+            <input type="text" id="gfx-category" list="design-category-options" required placeholder="Poster Design">
+            <datalist id="design-category-options">
+              <option value="Poster Design"></option>
+              <option value="Branding & Identity"></option>
+              <option value="Social Media Graphics"></option>
+              <option value="UI/UX Design"></option>
+              <option value="Print & Layout"></option>
+              <option value="Thumbnail Design"></option>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="gfx-description">Description</label>
+          <textarea id="gfx-description" rows="3" placeholder="Describe the visual concept, tools used (Photoshop, Illustrator, InDesign)..."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="field-group">
+            <label for="gfx-order">Display Order</label>
+            <input type="number" id="gfx-order" value="0" min="0">
+          </div>
+          <div class="field-group checkbox-group" style="align-self: end; padding-bottom: 0.5rem;">
+            <label class="switch-label">
+              <input type="checkbox" id="gfx-published" checked>
+              <span>Published on portfolio</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="gfx-cover-file">Cover Image (JPG, PNG, WEBP — max 10MB)</label>
+          <div class="upload-dropzone">
+            <input type="file" id="gfx-cover-file" accept=".jpg,.jpeg,.png,.webp">
+            <div class="upload-hint">
+              <i class="fa-solid fa-image"></i>
+              <span>Choose cover image (replaces current cover if editing)</span>
+            </div>
+          </div>
+          <div id="gfx-cover-preview" class="single-preview hidden"></div>
+        </div>
+
+        <div class="field-group">
+          <label for="gfx-gallery-files">Gallery / Poster Images (Multiple Upload Supported)</label>
+          <div class="upload-dropzone">
+            <input type="file" id="gfx-gallery-files" accept=".jpg,.jpeg,.png,.webp" multiple>
+            <div class="upload-hint">
+              <i class="fa-solid fa-images"></i>
+              <span>Select one or multiple posters/images to add to this design's gallery</span>
+            </div>
+          </div>
+          <div id="gfx-new-gallery-previews" class="gallery-previews"></div>
+          <div id="gfx-existing-gallery" class="existing-gallery-wrap hidden">
+            <span class="sub-label">Uploaded Gallery Images</span>
+            <div id="gfx-existing-gallery-grid" class="gallery-previews"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="graphic-modal">Cancel</button>
+          <button type="submit" id="gfx-submit-btn" class="btn btn-primary">
+            <i class="fa-solid fa-floppy-disk"></i> Save Graphic Design
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="admin-toast" class="admin-toast" role="status" aria-live="polite">
+    <i id="admin-toast-icon" class="fa-solid fa-circle-check"></i>
+    <span id="admin-toast-message">Action completed</span>
+  </div>
+
+  <script src="/admin-assets/admin.js"></script>
+</body>
+</html>
