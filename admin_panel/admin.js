@@ -340,7 +340,18 @@
 
       const banner = document.getElementById('ephemeral-storage-banner');
       if (banner && stats.storage_info) {
-        banner.classList.toggle('hidden', !stats.storage_info.is_ephemeral_db);
+        const { is_vercel, is_ephemeral_db, has_blob_storage } = stats.storage_info;
+        const needsWarning = Boolean(is_vercel && (is_ephemeral_db || !has_blob_storage));
+        banner.classList.toggle('hidden', !needsWarning);
+        if (needsWarning) {
+          const missing = [];
+          if (is_ephemeral_db) missing.push('<code>DATABASE_URL</code> (Supabase PostgreSQL)');
+          if (!has_blob_storage) missing.push('<code>BLOB_READ_WRITE_TOKEN</code> (Vercel Blob)');
+          const msgWrap = banner.querySelector('div');
+          if (msgWrap) {
+            msgWrap.innerHTML = `<strong>Temporary Serverless Storage Active:</strong> Missing ${missing.join(' and ')} in Vercel Environment Variables. Configure permanent cloud storage so changes persist across deployments.`;
+          }
+        }
       }
 
       const listEl = document.getElementById('recent-activities-list');

@@ -31,7 +31,13 @@ from .serializers import (
     SiteSettingsSerializer,
     WebsiteProjectSerializer,
 )
-from .validators import UPLOAD_FOLDERS, delete_uploaded_image, save_uploaded_image
+from .validators import (
+    UPLOAD_FOLDERS,
+    delete_uploaded_image,
+    is_vercel_blob_url,
+    list_uploaded_blobs,
+    save_uploaded_image,
+)
 
 
 def is_admin_request(request) -> bool:
@@ -311,6 +317,12 @@ class AdminDashboardStatsView(APIView):
 
         recent_activities = ActivityLogSerializer(ActivityLog.objects.all()[:12], many=True).data
 
+        is_vercel = bool(getattr(settings, 'IS_VERCEL', False))
+        is_ephemeral_db = bool(getattr(settings, 'IS_EPHEMERAL_DB', False))
+        has_blob_storage = bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip())
+        db_engine = str(settings.DATABASES.get('default', {}).get('ENGINE', ''))
+        is_postgres = 'postgresql' in db_engine or 'postgis' in db_engine
+
         return Response(
             {
                 'total_website_projects': total_website,
@@ -321,9 +333,11 @@ class AdminDashboardStatsView(APIView):
                 'total_published_projects': published_website + published_graphic,
                 'recent_activities': recent_activities,
                 'storage_info': {
-                    'is_vercel': bool(getattr(settings, 'IS_VERCEL', False)),
-                    'is_ephemeral_db': bool(getattr(settings, 'IS_EPHEMERAL_DB', False)),
-                    'has_blob_storage': bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '')),
+                    'is_vercel': is_vercel,
+                    'is_ephemeral_db': is_ephemeral_db,
+                    'has_blob_storage': has_blob_storage,
+                    'database_engine': 'postgresql' if is_postgres else 'sqlite',
+                    'is_permanent': (not is_ephemeral_db) and (not is_vercel or has_blob_storage),
                 },
             }
         )
@@ -668,13 +682,50 @@ class GraphicDesignReorderView(APIView):
 class AdminMediaLibraryView(APIView):
     permission_classes = [IsPortfolioAdmin]
 
+    @staticmethod
+    def _folder_from_pathname(pathname: str) -> str:
+        clean = pathname.lstrip('/')
+        for folder_key, rel_dir in UPLOAD_FOLDERS.items():
+            if clean.startswith(f'{rel_dir}/'):
+                return folder_key
+        return 'graphic_gallery'
+
     def get(self, request):
-        media_root = Path(settings.MEDIA_ROOT)
         used_paths = set(WebsiteProject.objects.values_list('thumbnail', flat=True))
         used_paths.update(GraphicDesign.objects.values_list('cover_image', flat=True))
         used_paths.update(GraphicDesignImage.objects.values_list('image_path', flat=True))
 
         items = []
+        blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+        if blob_token:
+            try:
+                blobs = list_uploaded_blobs(prefix='uploads/')
+            except Exception as exc:
+                return Response(
+                    {'detail': f'Unable to read Vercel Blob storage: {exc}'},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            blobs.sort(key=lambda b: b.get('uploadedAt', ''), reverse=True)
+            for b in blobs:
+                blob_url = b.get('url', '')
+                pathname = b.get('pathname', '')
+                if not blob_url:
+                    continue
+                items.append(
+                    {
+                        'name': Path(pathname).name if pathname else Path(blob_url).name,
+                        'url': blob_url,
+                        'folder': self._folder_from_pathname(pathname),
+                        'size_bytes': int(b.get('size') or 0),
+                        'dimensions': '',
+                        'in_use': blob_url in used_paths,
+                        'modified_at': b.get('uploadedAt', ''),
+                        'storage': 'vercel_blob',
+                    }
+                )
+            return Response({'media': items, 'count': len(items), 'storage': 'vercel_blob'})
+
+        media_root = Path(settings.MEDIA_ROOT)
         for folder_key, rel_dir in UPLOAD_FOLDERS.items():
             folder_path = media_root / rel_dir
             if not folder_path.exists():
@@ -699,10 +750,11 @@ class AdminMediaLibraryView(APIView):
                         'dimensions': dims,
                         'in_use': url_path in used_paths,
                         'modified_at': datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                        'storage': 'local',
                     }
                 )
 
-        return Response({'media': items, 'count': len(items)})
+        return Response({'media': items, 'count': len(items), 'storage': 'local'})
 
     def post(self, request):
         folder_key = str(request.data.get('folder', 'graphic_gallery')).strip()
@@ -722,7 +774,7 @@ class AdminMediaLibraryView(APIView):
 
     def delete(self, request):
         url_path = str(request.data.get('url', '') or request.query_params.get('url', '')).strip()
-        if not url_path.startswith('/media/uploads/'):
+        if not (url_path.startswith('/media/uploads/') or is_vercel_blob_url(url_path)):
             raise ValidationError({'url': 'Invalid media file path.'})
 
         # Detach from records if referenced

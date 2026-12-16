@@ -226,3 +226,12 @@ class PortfolioBackendAPITests(TestCase):
         import api.index as vercel_entry
         self.assertTrue(callable(vercel_entry.app))
         self.assertTrue(callable(vercel_entry.application))
+
+        # Vercel Blob URL detector validates only *.blob.vercel-storage.com HTTPS URLs
+        from portfolio.validators import is_vercel_blob_url
+        self.assertTrue(
+            is_vercel_blob_url('https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/poster.png')
+        )
+        self.assertFalse(is_vercel_blob_url('http://abc123.public.blob.vercel-storage.com/uploads/poster.png'))
+        self.assertFalse(is_vercel_blob_url('https://example.com/uploads/poster.png'))
+        self.assertFalse(is_vercel_blob_url('/media/uploads/poster.png'))

@@ -2,6 +2,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -72,9 +73,17 @@ def validate_image_file(uploaded_file) -> str:
     return ext
 
 
+def is_vercel_blob_url(url: str) -> bool:
+    if not url or not url.startswith('https://'):
+        return False
+    parsed = urllib.parse.urlparse(url)
+    return parsed.hostname is not None and parsed.hostname.endswith('.blob.vercel-storage.com')
+
+
 def _upload_to_vercel_blob(file_bytes: bytes, pathname: str, content_type: str, token: str) -> str:
     """Uploads an image to Vercel Blob Storage using the official REST API."""
-    url = f'https://blob.vercel-storage.com/{pathname}'
+    encoded_path = urllib.parse.quote(pathname.lstrip('/'), safe='/')
+    url = f'https://blob.vercel-storage.com/{encoded_path}'
     req = urllib.request.Request(
         url,
         data=file_bytes,
@@ -83,20 +92,71 @@ def _upload_to_vercel_blob(file_bytes: bytes, pathname: str, content_type: str, 
             'Authorization': f'Bearer {token}',
             'x-api-version': '7',
             'x-content-type': content_type,
-            'x-add-random-suffix': 'false',
+            'x-add-random-suffix': '0',
+            'x-cache-control-max-age': '31536000',
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             payload = json.loads(resp.read().decode('utf-8'))
             blob_url = payload.get('url', '')
             if not blob_url:
                 raise ValidationError('Vercel Blob upload did not return a public URL.')
             return blob_url
     except urllib.error.HTTPError as exc:
-        raise ValidationError(f'Cloud storage upload failed ({exc.code}).') from exc
+        err_body = ''
+        try:
+            err_body = exc.read().decode('utf-8', errors='ignore')[:200]
+        except Exception:
+            pass
+        raise ValidationError(f'Cloud storage upload failed ({exc.code}): {err_body}') from exc
     except Exception as exc:
-        raise ValidationError('Cloud storage upload failed. Please try again.') from exc
+        raise ValidationError(f'Cloud storage upload failed: {exc}') from exc
+
+
+def list_uploaded_blobs(prefix: str = 'uploads/') -> list[dict]:
+    """Lists all uploaded media files stored in Vercel Blob Storage."""
+    blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+    if not blob_token:
+        return []
+
+    blobs: list[dict] = []
+    cursor = None
+    while True:
+        params = {'prefix': prefix, 'limit': '1000'}
+        if cursor:
+            params['cursor'] = cursor
+        url = f'https://blob.vercel-storage.com?{urllib.parse.urlencode(params)}'
+        req = urllib.request.Request(
+            url,
+            method='GET',
+            headers={
+                'Authorization': f'Bearer {blob_token}',
+                'x-api-version': '7',
+            },
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode('utf-8'))
+        blobs.extend(payload.get('blobs', []))
+        if not payload.get('hasMore') or not payload.get('cursor'):
+            break
+        cursor = payload['cursor']
+    return blobs
+
+
+def upload_local_file_to_blob(local_path: Path, folder_key: str) -> str:
+    """Uploads an existing local image file to Vercel Blob and returns its permanent public URL."""
+    blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+    if not blob_token:
+        raise ValidationError('BLOB_READ_WRITE_TOKEN is not configured.')
+    if folder_key not in UPLOAD_FOLDERS:
+        raise ValidationError(f'Invalid upload folder "{folder_key}".')
+    ext = local_path.suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ValidationError(f'Unsupported image extension "{ext}".')
+    content_type = MIME_BY_EXT.get(ext, 'application/octet-stream')
+    pathname = f'{UPLOAD_FOLDERS[folder_key]}/{local_path.name}'
+    return _upload_to_vercel_blob(local_path.read_bytes(), pathname, content_type, blob_token)
 
 
 def save_uploaded_image(uploaded_file, folder_key: str) -> str:
@@ -140,7 +200,7 @@ def delete_uploaded_image(image_url_path: str) -> bool:
         return False
 
     blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
-    if blob_token and image_url_path.startswith('https://') and '.blob.vercel-storage.com/' in image_url_path:
+    if blob_token and is_vercel_blob_url(image_url_path):
         try:
             req = urllib.request.Request(
                 'https://blob.vercel-storage.com/delete',

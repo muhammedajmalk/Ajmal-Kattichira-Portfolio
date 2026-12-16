@@ -140,13 +140,18 @@ DATABASE_URL = (
 )
 IS_EPHEMERAL_DB = False
 if DATABASE_URL:
-    DATABASES = {
-        'default': dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=0 if IS_VERCEL else 60,
-            ssl_require=not DEBUG,
-        )
-    }
+    _lower_db = DATABASE_URL.lower()
+    _is_local_pg = any(h in _lower_db for h in ('@localhost', '@127.0.0.1'))
+    _ssl_required = (not _is_local_pg) and ('sslmode=disable' not in _lower_db)
+    _pg_config = dj_database_url.parse(
+        DATABASE_URL,
+        conn_max_age=0 if IS_VERCEL else 60,
+        ssl_require=_ssl_required,
+    )
+    # Required for Supabase PgBouncer transaction pooler (port 6543) & serverless stability
+    _pg_config['DISABLE_SERVER_SIDE_CURSORS'] = True
+    _pg_config['CONN_HEALTH_CHECKS'] = True
+    DATABASES = {'default': _pg_config}
 elif IS_VERCEL:
     IS_EPHEMERAL_DB = True
     DATABASES = {
