@@ -34,10 +34,12 @@ def ensure_serverless_ready() -> None:
         if not WebsiteProject.objects.exists() and not GraphicDesign.objects.exists():
             call_command('seed_portfolio', verbosity=0)
 
-        # 3. Auto-provision admin account if env vars are provided and admin doesn't exist yet
+        # 3. Auto-provision or sync admin account if env vars are provided
         init_user = os.environ.get('ADMIN_INIT_USERNAME', '').strip()
         init_pass = os.environ.get('ADMIN_INIT_PASSWORD', '')
-        if init_user and len(init_pass) >= 8 and not Admin.objects.filter(username__iexact=init_user).exists():
-            call_command('create_admin', '--non-interactive', verbosity=0)
+        if init_user and len(init_pass) >= 8:
+            existing_admin = Admin.objects.filter(username__iexact=init_user).first()
+            if not existing_admin or not existing_admin.check_password(init_pass):
+                call_command('create_admin', '--non-interactive', verbosity=0)
 
         _BOOTSTRAPPED = True
