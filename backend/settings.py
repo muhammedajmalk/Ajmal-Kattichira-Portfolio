@@ -135,6 +135,7 @@ ASGI_APPLICATION = 'backend.asgi.application'
 # 3. Local BASE_DIR/db.sqlite3 for localhost development
 DATABASE_URL = (
     os.environ.get('DATABASE_URL', '').strip()
+    or os.environ.get('SUPABASE_DB_URL', '').strip()
     or os.environ.get('POSTGRES_URL', '').strip()
     or os.environ.get('POSTGRES_PRISMA_URL', '').strip()
 )
@@ -188,6 +189,30 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = Path('/tmp/media') if IS_VERCEL else (BASE_DIR / 'media')
 
 BLOB_READ_WRITE_TOKEN = os.environ.get('BLOB_READ_WRITE_TOKEN', '').strip()
+
+# Supabase Integration (PostgreSQL via DATABASE_URL + Supabase Storage for permanent media)
+SUPABASE_URL = (
+    os.environ.get('SUPABASE_URL', '').strip()
+    or os.environ.get('NEXT_PUBLIC_SUPABASE_URL', '').strip()
+).rstrip('/')
+SUPABASE_PUBLISHABLE_KEY = (
+    os.environ.get('SUPABASE_PUBLISHABLE_KEY', '').strip()
+    or os.environ.get('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', '').strip()
+)
+SUPABASE_SECRET_KEY = (
+    os.environ.get('SUPABASE_SECRET_KEY', '').strip()
+    or os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '').strip()
+)
+SUPABASE_STORAGE_BUCKET = os.environ.get('SUPABASE_STORAGE_BUCKET', 'portfolio-media').strip() or 'portfolio-media'
+
+HAS_SUPABASE_STORAGE = bool(SUPABASE_URL and SUPABASE_SECRET_KEY)
+HAS_BLOB_STORAGE = bool(BLOB_READ_WRITE_TOKEN)
+HAS_PERSISTENT_MEDIA = HAS_SUPABASE_STORAGE or HAS_BLOB_STORAGE
+MEDIA_STORAGE_PROVIDER = (
+    'supabase_storage'
+    if HAS_SUPABASE_STORAGE
+    else ('vercel_blob' if HAS_BLOB_STORAGE else 'local')
+)
 
 MAX_UPLOAD_SIZE_MB = int(os.environ.get('MAX_UPLOAD_SIZE_MB', '10'))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024

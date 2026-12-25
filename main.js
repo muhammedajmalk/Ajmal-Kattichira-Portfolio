@@ -468,7 +468,105 @@ document.addEventListener('DOMContentLoaded', () => {
 
   hydratePortfolioFromBackend();
 
-  // 8. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
+  // 8. NAVBAR SCROLL GLASSMORPHISM, HERO PARALLAX, SCROLL REVEAL & SKILL BAR ANIMATIONS
+  const navbarEl = document.getElementById('navbar');
+  if (navbarEl) {
+    const syncNavbarScroll = () => {
+      navbarEl.classList.toggle('scrolled', window.scrollY > 24);
+    };
+    syncNavbarScroll();
+    window.addEventListener('scroll', syncNavbarScroll, { passive: true });
+  }
+
+  const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+
+  // Subtle Hero Pointer Parallax (Desktop fine pointer only, reduced-motion safe)
+  const heroSection = document.getElementById('hero');
+  const heroVisual = document.querySelector('.hero-visual');
+  if (!prefersReducedMotion && finePointer && heroSection && heroVisual) {
+    let rafId = null;
+    let targetX = 0;
+    let targetY = 0;
+
+    const applyParallax = () => {
+      rafId = null;
+      heroVisual.style.transform = `translate3d(${targetX}px, ${targetY}px, 0)`;
+    };
+
+    heroSection.addEventListener('pointermove', (e) => {
+      const rect = heroSection.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      targetX = Math.round(nx * -14 * 10) / 10;
+      targetY = Math.round(ny * -10 * 10) / 10;
+      if (!rafId) rafId = window.requestAnimationFrame(applyParallax);
+    }, { passive: true });
+
+    heroSection.addEventListener('pointerleave', () => {
+      targetX = 0;
+      targetY = 0;
+      if (!rafId) rafId = window.requestAnimationFrame(applyParallax);
+    }, { passive: true });
+  }
+
+  if (!prefersReducedMotion && 'IntersectionObserver' in window) {
+    // Staggered Section & Card Reveal
+    const revealSelectors = [
+      '.section-header',
+      '.about-card',
+      '.stat-card',
+      '.skill-category-card',
+      '.service-card',
+      '.contact-info-item',
+      '.contact-form-card',
+    ];
+    const revealNodes = document.querySelectorAll(revealSelectors.join(', '));
+    revealNodes.forEach((node) => {
+      const siblings = node.parentElement ? Array.from(node.parentElement.children) : [];
+      const siblingIdx = Math.max(0, siblings.indexOf(node));
+      node.style.setProperty('--reveal-delay', `${Math.min(siblingIdx * 80, 320)}ms`);
+      node.classList.add('reveal-ready');
+    });
+
+    const revealObserver = new IntersectionObserver(
+      (entries, obs) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -36px 0px' }
+    );
+    revealNodes.forEach((node) => revealObserver.observe(node));
+
+    // Animated Skill Progress Indicators
+    const skillCards = document.querySelectorAll('.skill-category-card');
+    const skillBars = document.querySelectorAll('.progress-bar-fill');
+    skillBars.forEach((bar) => bar.classList.add('bar-pending'));
+
+    const skillObserver = new IntersectionObserver(
+      (entries, obs) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const bars = entry.target.querySelectorAll('.progress-bar-fill');
+            bars.forEach((bar, idx) => {
+              bar.style.transitionDelay = `${idx * 95}ms`;
+              bar.classList.remove('bar-pending');
+              bar.classList.add('bar-animated');
+            });
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.2 }
+    );
+    skillCards.forEach((card) => skillObserver.observe(card));
+  }
+
+  // 9. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
   const contactForm = document.getElementById('contact-form');
   const toast = document.getElementById('toast');
 

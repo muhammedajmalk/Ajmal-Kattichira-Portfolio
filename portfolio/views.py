@@ -34,7 +34,8 @@ from .serializers import (
 from .validators import (
     UPLOAD_FOLDERS,
     delete_uploaded_image,
-    is_vercel_blob_url,
+    is_cloud_media_url,
+    list_supabase_storage_files,
     list_uploaded_blobs,
     save_uploaded_image,
 )
@@ -320,6 +321,9 @@ class AdminDashboardStatsView(APIView):
         is_vercel = bool(getattr(settings, 'IS_VERCEL', False))
         is_ephemeral_db = bool(getattr(settings, 'IS_EPHEMERAL_DB', False))
         has_blob_storage = bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip())
+        has_supabase_storage = bool(getattr(settings, 'HAS_SUPABASE_STORAGE', False))
+        has_persistent_media = has_supabase_storage or has_blob_storage
+        media_provider = getattr(settings, 'MEDIA_STORAGE_PROVIDER', 'local')
         db_engine = str(settings.DATABASES.get('default', {}).get('ENGINE', ''))
         is_postgres = 'postgresql' in db_engine or 'postgis' in db_engine
 
@@ -336,8 +340,12 @@ class AdminDashboardStatsView(APIView):
                     'is_vercel': is_vercel,
                     'is_ephemeral_db': is_ephemeral_db,
                     'has_blob_storage': has_blob_storage,
+                    'has_supabase_storage': has_supabase_storage,
+                    'has_persistent_media': has_persistent_media,
+                    'media_storage_provider': media_provider,
                     'database_engine': 'postgresql' if is_postgres else 'sqlite',
-                    'is_permanent': (not is_ephemeral_db) and (not is_vercel or has_blob_storage),
+                    'supabase_configured': bool(is_postgres and has_supabase_storage),
+                    'is_permanent': (not is_ephemeral_db) and (not is_vercel or has_persistent_media),
                 },
             }
         )
@@ -696,6 +704,29 @@ class AdminMediaLibraryView(APIView):
         used_paths.update(GraphicDesignImage.objects.values_list('image_path', flat=True))
 
         items = []
+        if getattr(settings, 'HAS_SUPABASE_STORAGE', False):
+            try:
+                cloud_files = list_supabase_storage_files()
+            except Exception as exc:
+                return Response(
+                    {'detail': f'Unable to read Supabase Storage: {exc}'},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            for f in cloud_files:
+                items.append(
+                    {
+                        'name': f['name'],
+                        'url': f['url'],
+                        'folder': f['folder'],
+                        'size_bytes': f['size_bytes'],
+                        'dimensions': '',
+                        'in_use': f['url'] in used_paths,
+                        'modified_at': f['modified_at'],
+                        'storage': 'supabase_storage',
+                    }
+                )
+            return Response({'media': items, 'count': len(items), 'storage': 'supabase_storage'})
+
         blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
         if blob_token:
             try:
@@ -774,7 +805,7 @@ class AdminMediaLibraryView(APIView):
 
     def delete(self, request):
         url_path = str(request.data.get('url', '') or request.query_params.get('url', '')).strip()
-        if not (url_path.startswith('/media/uploads/') or is_vercel_blob_url(url_path)):
+        if not (url_path.startswith('/media/uploads/') or is_cloud_media_url(url_path)):
             raise ValidationError({'url': 'Invalid media file path.'})
 
         # Detach from records if referenced

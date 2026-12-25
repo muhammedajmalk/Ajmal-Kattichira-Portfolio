@@ -340,13 +340,24 @@
 
       const banner = document.getElementById('ephemeral-storage-banner');
       if (banner && stats.storage_info) {
-        const { is_vercel, is_ephemeral_db, has_blob_storage } = stats.storage_info;
-        const needsWarning = Boolean(is_vercel && (is_ephemeral_db || !has_blob_storage));
+        const {
+          is_vercel,
+          is_ephemeral_db,
+          has_persistent_media,
+          has_blob_storage,
+          has_supabase_storage,
+        } = stats.storage_info;
+        const hasCloudMedia = Boolean(
+          has_persistent_media ?? (has_supabase_storage || has_blob_storage)
+        );
+        const needsWarning = Boolean(is_vercel && (is_ephemeral_db || !hasCloudMedia));
         banner.classList.toggle('hidden', !needsWarning);
         if (needsWarning) {
           const missing = [];
           if (is_ephemeral_db) missing.push('<code>DATABASE_URL</code> (Supabase PostgreSQL)');
-          if (!has_blob_storage) missing.push('<code>BLOB_READ_WRITE_TOKEN</code> (Vercel Blob)');
+          if (!hasCloudMedia) {
+            missing.push('<code>SUPABASE_URL</code> + <code>SUPABASE_SECRET_KEY</code> (Supabase Storage) or <code>BLOB_READ_WRITE_TOKEN</code>');
+          }
           const msgWrap = banner.querySelector('div');
           if (msgWrap) {
             msgWrap.innerHTML = `<strong>Temporary Serverless Storage Active:</strong> Missing ${missing.join(' and ')} in Vercel Environment Variables. Configure permanent cloud storage so changes persist across deployments.`;

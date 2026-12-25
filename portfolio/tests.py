@@ -227,11 +227,115 @@ class PortfolioBackendAPITests(TestCase):
         self.assertTrue(callable(vercel_entry.app))
         self.assertTrue(callable(vercel_entry.application))
 
-        # Vercel Blob URL detector validates only *.blob.vercel-storage.com HTTPS URLs
-        from portfolio.validators import is_vercel_blob_url
+        # Vercel Blob & Supabase Storage URL detectors
+        from portfolio.validators import is_cloud_media_url, is_supabase_storage_url, is_vercel_blob_url
         self.assertTrue(
             is_vercel_blob_url('https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/poster.png')
         )
         self.assertFalse(is_vercel_blob_url('http://abc123.public.blob.vercel-storage.com/uploads/poster.png'))
         self.assertFalse(is_vercel_blob_url('https://example.com/uploads/poster.png'))
         self.assertFalse(is_vercel_blob_url('/media/uploads/poster.png'))
+
+        sb_url = 'https://wxycgwyykxpvzhnrwokl.supabase.co/storage/v1/object/public/portfolio-media/uploads/graphic_designs/gallery/poster.png'
+        self.assertTrue(is_supabase_storage_url(sb_url))
+        self.assertTrue(is_cloud_media_url(sb_url))
+        self.assertFalse(is_supabase_storage_url('https://evil.example.com/storage/v1/object/public/portfolio-media/x.png'))
+
+    def test_supabase_storage_upload_list_delete_and_storage_info(self):
+        import json
+        from unittest.mock import MagicMock, patch
+
+        self.login_admin()
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self._raw = json.dumps(payload).encode('utf-8')
+
+            def read(self):
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        def fake_urlopen(req, timeout=20):
+            url = req.full_url
+            method = req.get_method()
+            if method == 'POST' and '/storage/v1/object/list/' in url:
+                body = json.loads(req.data.decode('utf-8'))
+                if body.get('prefix') == 'uploads/website_projects/':
+                    return FakeResponse([
+                        {
+                            'id': 'obj-1',
+                            'name': 'site-demo.png',
+                            'updated_at': '2026-12-21T06:00:00Z',
+                            'metadata': {'size': 2048},
+                        }
+                    ])
+                return FakeResponse([])
+            if method == 'POST' and '/storage/v1/object/portfolio-media/' in url:
+                return FakeResponse({'Key': 'portfolio-media/uploads/website_projects/site.png'})
+            if method == 'DELETE' and '/storage/v1/object/portfolio-media' in url:
+                return FakeResponse([{'name': 'uploads/website_projects/site-demo.png'}])
+            raise AssertionError(f'Unexpected HTTP call: {method} {url}')
+
+        with override_settings(
+            IS_VERCEL=True,
+            IS_EPHEMERAL_DB=False,
+            SUPABASE_URL='https://wxycgwyykxpvzhnrwokl.supabase.co',
+            SUPABASE_SECRET_KEY='sb_secret_test_key',
+            SUPABASE_STORAGE_BUCKET='portfolio-media',
+            HAS_SUPABASE_STORAGE=True,
+            HAS_PERSISTENT_MEDIA=True,
+            MEDIA_STORAGE_PROVIDER='supabase_storage',
+        ), patch('portfolio.validators.urllib.request.urlopen', side_effect=fake_urlopen):
+            # 1. Dashboard reports permanent storage only when DB + Supabase Storage are both active
+            dash = self.client.get('/api/admin/dashboard/').json()
+            self.assertTrue(dash['storage_info']['is_permanent'])
+            self.assertTrue(dash['storage_info']['has_supabase_storage'])
+            self.assertEqual(dash['storage_info']['media_storage_provider'], 'supabase_storage')
+
+            # 2. Uploading a website project stores public Supabase Storage URL
+            res = self.client.post(
+                '/api/website-projects/',
+                {
+                    'title': 'Supabase Persisted Site',
+                    'description': 'Stored permanently in Supabase.',
+                    'technologies': 'Django, Supabase',
+                    'is_published': 'true',
+                    'thumbnail_file': make_test_image('site.png', fmt='PNG'),
+                },
+                format='multipart',
+            )
+            self.assertEqual(res.status_code, 201)
+            self.assertTrue(
+                res.json()['thumbnail'].startswith(
+                    'https://wxycgwyykxpvzhnrwokl.supabase.co/storage/v1/object/public/portfolio-media/uploads/website_projects/'
+                )
+            )
+
+            # 3. Media Library lists Supabase Storage objects
+            media = self.client.get('/api/admin/media/').json()
+            self.assertEqual(media['storage'], 'supabase_storage')
+            self.assertEqual(media['count'], 1)
+            self.assertEqual(media['media'][0]['folder'], 'website_projects')
+
+            # 4. Media Library can delete Supabase Storage objects
+            del_res = self.client.delete(
+                '/api/admin/media/',
+                {'url': media['media'][0]['url']},
+                format='json',
+            )
+            self.assertEqual(del_res.status_code, 200)
+
+        # Verify temporary DB on Vercel always reports is_permanent=False
+        with override_settings(
+            IS_VERCEL=True,
+            IS_EPHEMERAL_DB=True,
+            HAS_SUPABASE_STORAGE=False,
+            BLOB_READ_WRITE_TOKEN='',
+        ):
+            dash_temp = self.client.get('/api/admin/dashboard/').json()
+            self.assertFalse(dash_temp['storage_info']['is_permanent'])

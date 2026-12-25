@@ -80,6 +80,168 @@ def is_vercel_blob_url(url: str) -> bool:
     return parsed.hostname is not None and parsed.hostname.endswith('.blob.vercel-storage.com')
 
 
+def is_supabase_storage_url(url: str) -> bool:
+    if not url or not url.startswith('https://'):
+        return False
+    supabase_url = getattr(settings, 'SUPABASE_URL', '').strip().rstrip('/')
+    bucket = getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'portfolio-media').strip() or 'portfolio-media'
+    if supabase_url:
+        prefix = f'{supabase_url}/storage/v1/object/public/{bucket}/'
+        if url.startswith(prefix):
+            return True
+    parsed = urllib.parse.urlparse(url)
+    return (
+        parsed.hostname is not None
+        and parsed.hostname.endswith('.supabase.co')
+        and '/storage/v1/object/public/' in parsed.path
+    )
+
+
+def is_cloud_media_url(url: str) -> bool:
+    return is_supabase_storage_url(url) or is_vercel_blob_url(url)
+
+
+def _supabase_headers(secret_key: str, extra: dict | None = None) -> dict:
+    # Works for both new sb_secret_* keys and legacy service_role JWTs per Supabase Gateway docs
+    headers = {
+        'apikey': secret_key,
+        'Authorization': f'Bearer {secret_key}',
+    }
+    if extra:
+        headers.update(extra)
+    return headers
+
+
+def _extract_supabase_object_path(image_url: str) -> tuple[str, str] | None:
+    """Extracts (bucket, object_path) from a Supabase public Storage URL."""
+    parsed = urllib.parse.urlparse(image_url)
+    marker = '/storage/v1/object/public/'
+    if marker not in parsed.path:
+        return None
+    remainder = parsed.path.split(marker, 1)[1].lstrip('/')
+    if '/' not in remainder:
+        return None
+    bucket, obj_path = remainder.split('/', 1)
+    return bucket, urllib.parse.unquote(obj_path)
+
+
+def _upload_to_supabase_storage(file_bytes: bytes, pathname: str, content_type: str) -> str:
+    """Uploads an image to a public Supabase Storage bucket using the server-side secret key."""
+    supabase_url = getattr(settings, 'SUPABASE_URL', '').strip().rstrip('/')
+    secret_key = getattr(settings, 'SUPABASE_SECRET_KEY', '').strip()
+    bucket = getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'portfolio-media').strip() or 'portfolio-media'
+    if not supabase_url or not secret_key:
+        raise ValidationError('Supabase Storage is not configured (missing SUPABASE_URL or SUPABASE_SECRET_KEY).')
+
+    clean_path = pathname.lstrip('/')
+    encoded_path = urllib.parse.quote(clean_path, safe='/')
+    upload_url = f'{supabase_url}/storage/v1/object/{urllib.parse.quote(bucket, safe="")}/{encoded_path}'
+    req = urllib.request.Request(
+        upload_url,
+        data=file_bytes,
+        method='POST',
+        headers=_supabase_headers(
+            secret_key,
+            {
+                'Content-Type': content_type,
+                'x-upsert': 'true',
+                'cache-control': '31536000',
+            },
+        ),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            resp.read()
+        return f'{supabase_url}/storage/v1/object/public/{bucket}/{encoded_path}'
+    except urllib.error.HTTPError as exc:
+        err_body = ''
+        try:
+            err_body = exc.read().decode('utf-8', errors='ignore')[:220]
+        except Exception:
+            pass
+        raise ValidationError(f'Supabase Storage upload failed ({exc.code}): {err_body}') from exc
+    except Exception as exc:
+        raise ValidationError(f'Supabase Storage upload failed: {exc}') from exc
+
+
+def list_supabase_storage_files() -> list[dict]:
+    """Lists all uploaded portfolio media files stored in Supabase Storage across upload folders."""
+    supabase_url = getattr(settings, 'SUPABASE_URL', '').strip().rstrip('/')
+    secret_key = getattr(settings, 'SUPABASE_SECRET_KEY', '').strip()
+    bucket = getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'portfolio-media').strip() or 'portfolio-media'
+    if not supabase_url or not secret_key:
+        return []
+
+    list_url = f'{supabase_url}/storage/v1/object/list/{urllib.parse.quote(bucket, safe="")}'
+    results: list[dict] = []
+
+    for folder_key, rel_dir in UPLOAD_FOLDERS.items():
+        body = json.dumps(
+            {
+                'prefix': f'{rel_dir}/',
+                'limit': 1000,
+                'offset': 0,
+                'sortBy': {'column': 'updated_at', 'order': 'desc'},
+            }
+        ).encode('utf-8')
+        req = urllib.request.Request(
+            list_url,
+            data=body,
+            method='POST',
+            headers=_supabase_headers(secret_key, {'Content-Type': 'application/json'}),
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            entries = json.loads(resp.read().decode('utf-8'))
+
+        if not isinstance(entries, list):
+            continue
+
+        for entry in entries:
+            name = (entry.get('name') or '').strip()
+            if not name or name.startswith('.') or entry.get('id') is None:
+                continue
+            pathname = f'{rel_dir}/{name}'
+            encoded_path = urllib.parse.quote(pathname, safe='/')
+            meta = entry.get('metadata') or {}
+            results.append(
+                {
+                    'name': name,
+                    'pathname': pathname,
+                    'url': f'{supabase_url}/storage/v1/object/public/{bucket}/{encoded_path}',
+                    'folder': folder_key,
+                    'size_bytes': int(meta.get('size') or 0),
+                    'modified_at': entry.get('updated_at') or entry.get('created_at') or '',
+                    'storage': 'supabase_storage',
+                }
+            )
+
+    results.sort(key=lambda item: item.get('modified_at', ''), reverse=True)
+    return results
+
+
+def _delete_from_supabase_storage(image_url: str) -> bool:
+    supabase_url = getattr(settings, 'SUPABASE_URL', '').strip().rstrip('/')
+    secret_key = getattr(settings, 'SUPABASE_SECRET_KEY', '').strip()
+    if not supabase_url or not secret_key:
+        return False
+    extracted = _extract_supabase_object_path(image_url)
+    if not extracted:
+        return False
+    bucket, obj_path = extracted
+    delete_url = f'{supabase_url}/storage/v1/object/{urllib.parse.quote(bucket, safe="")}'
+    req = urllib.request.Request(
+        delete_url,
+        data=json.dumps({'prefixes': [obj_path]}).encode('utf-8'),
+        method='DELETE',
+        headers=_supabase_headers(secret_key, {'Content-Type': 'application/json'}),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            return True
+    except Exception:
+        return False
+
+
 def _upload_to_vercel_blob(file_bytes: bytes, pathname: str, content_type: str, token: str) -> str:
     """Uploads an image to Vercel Blob Storage using the official REST API."""
     encoded_path = urllib.parse.quote(pathname.lstrip('/'), safe='/')
@@ -144,11 +306,8 @@ def list_uploaded_blobs(prefix: str = 'uploads/') -> list[dict]:
     return blobs
 
 
-def upload_local_file_to_blob(local_path: Path, folder_key: str) -> str:
-    """Uploads an existing local image file to Vercel Blob and returns its permanent public URL."""
-    blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
-    if not blob_token:
-        raise ValidationError('BLOB_READ_WRITE_TOKEN is not configured.')
+def upload_local_file_to_cloud(local_path: Path, folder_key: str) -> str:
+    """Uploads an existing local image file to Supabase Storage (or Vercel Blob) and returns its public URL."""
     if folder_key not in UPLOAD_FOLDERS:
         raise ValidationError(f'Invalid upload folder "{folder_key}".')
     ext = local_path.suffix.lower()
@@ -156,14 +315,29 @@ def upload_local_file_to_blob(local_path: Path, folder_key: str) -> str:
         raise ValidationError(f'Unsupported image extension "{ext}".')
     content_type = MIME_BY_EXT.get(ext, 'application/octet-stream')
     pathname = f'{UPLOAD_FOLDERS[folder_key]}/{local_path.name}'
-    return _upload_to_vercel_blob(local_path.read_bytes(), pathname, content_type, blob_token)
+    file_bytes = local_path.read_bytes()
+
+    if getattr(settings, 'HAS_SUPABASE_STORAGE', False):
+        return _upload_to_supabase_storage(file_bytes, pathname, content_type)
+
+    blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+    if blob_token:
+        return _upload_to_vercel_blob(file_bytes, pathname, content_type, blob_token)
+
+    raise ValidationError('No cloud storage configured (set SUPABASE_URL + SUPABASE_SECRET_KEY or BLOB_READ_WRITE_TOKEN).')
+
+
+# Backward-compatible alias
+upload_local_file_to_blob = upload_local_file_to_cloud
 
 
 def save_uploaded_image(uploaded_file, folder_key: str) -> str:
     """
     Validates and saves an uploaded image.
-    - If BLOB_READ_WRITE_TOKEN is set (production Vercel Blob), uploads to cloud storage.
-    - Otherwise saves to organized local media/uploads/ folder.
+    Priority:
+      1. Supabase Storage (when SUPABASE_URL + SUPABASE_SECRET_KEY are configured)
+      2. Vercel Blob (when BLOB_READ_WRITE_TOKEN is configured)
+      3. Local organized media/uploads/ folder (localhost development)
     Returns the public URL path stored in the database (never stores binary in DB).
     """
     if folder_key not in UPLOAD_FOLDERS:
@@ -172,13 +346,17 @@ def save_uploaded_image(uploaded_file, folder_key: str) -> str:
     ext = validate_image_file(uploaded_file)
     relative_dir = UPLOAD_FOLDERS[folder_key]
     safe_name = f'{sanitize_stem(uploaded_file.name)}-{uuid.uuid4().hex[:8]}{ext}'
+    pathname = f'{relative_dir}/{safe_name}'
+    content_type = MIME_BY_EXT.get(ext, 'application/octet-stream')
+
+    if getattr(settings, 'HAS_SUPABASE_STORAGE', False):
+        uploaded_file.seek(0)
+        return _upload_to_supabase_storage(uploaded_file.read(), pathname, content_type)
 
     blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
     if blob_token:
         uploaded_file.seek(0)
-        file_bytes = uploaded_file.read()
-        content_type = MIME_BY_EXT.get(ext, 'application/octet-stream')
-        return _upload_to_vercel_blob(file_bytes, f'{relative_dir}/{safe_name}', content_type, blob_token)
+        return _upload_to_vercel_blob(uploaded_file.read(), pathname, content_type, blob_token)
 
     target_dir = Path(settings.MEDIA_ROOT) / relative_dir
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -188,16 +366,19 @@ def save_uploaded_image(uploaded_file, folder_key: str) -> str:
         for chunk in uploaded_file.chunks():
             dest.write(chunk)
 
-    return f'/media/{relative_dir}/{safe_name}'
+    return f'/media/{pathname}'
 
 
 def delete_uploaded_image(image_url_path: str) -> bool:
     """
-    Safely deletes a file inside media/uploads/ if it exists (or Vercel Blob if configured).
+    Safely deletes a file from Supabase Storage, Vercel Blob, or local media/uploads/.
     Never touches static /assets/ files or paths outside MEDIA_ROOT/uploads.
     """
     if not image_url_path:
         return False
+
+    if getattr(settings, 'HAS_SUPABASE_STORAGE', False) and is_supabase_storage_url(image_url_path):
+        return _delete_from_supabase_storage(image_url_path)
 
     blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
     if blob_token and is_vercel_blob_url(image_url_path):

@@ -19,7 +19,7 @@ from portfolio.models import (
     SiteSettings,
     WebsiteProject,
 )
-from portfolio.validators import is_vercel_blob_url, upload_local_file_to_blob
+from portfolio.validators import is_cloud_media_url, upload_local_file_to_cloud
 
 
 class Command(BaseCommand):
@@ -43,11 +43,11 @@ class Command(BaseCommand):
         )
 
     def _migrate_image_if_local(self, image_path: str, folder_key: str) -> str:
-        if not image_path or is_vercel_blob_url(image_path):
+        if not image_path or is_cloud_media_url(image_path):
             return image_path
         if not image_path.startswith('/media/uploads/'):
             return image_path
-        if not getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip():
+        if not getattr(settings, 'HAS_PERSISTENT_MEDIA', False):
             return image_path
 
         rel = image_path[len('/media/'):]
@@ -55,9 +55,9 @@ class Command(BaseCommand):
         if not local_candidate.is_file():
             return image_path
 
-        blob_url = upload_local_file_to_blob(local_candidate, folder_key)
-        self.stdout.write(f'  Uploaded {image_path} -> {blob_url}')
-        return blob_url
+        cloud_url = upload_local_file_to_cloud(local_candidate, folder_key)
+        self.stdout.write(f'  Uploaded {image_path} -> {cloud_url}')
+        return cloud_url
 
     def _import_from_sqlite(self, sqlite_path: Path, skip_admins: bool) -> None:
         if not sqlite_path.is_file():
@@ -92,19 +92,18 @@ class Command(BaseCommand):
         if srow:
             solo = SiteSettings.get_solo()
             for field in (
-                'site_title',
+                'site_name',
                 'tagline',
-                'hero_badge',
-                'bio',
+                'hero_bio',
                 'contact_email',
                 'location',
+                'availability',
                 'github_url',
                 'linkedin_url',
                 'instagram_url',
             ):
-                val = srow[field]
-                if val:
-                    setattr(solo, field, val)
+                if field in srow.keys() and srow[field]:
+                    setattr(solo, field, srow[field])
             solo.save()
             self.stdout.write(self.style.SUCCESS('Migrated SiteSettings.'))
 
@@ -130,7 +129,7 @@ class Command(BaseCommand):
                     'display_order': int(row['display_order'] or 0),
                 },
             )
-            if not created and thumb and thumb != obj.thumbnail and is_vercel_blob_url(thumb):
+            if not created and thumb and thumb != obj.thumbnail and is_cloud_media_url(thumb):
                 obj.thumbnail = thumb
                 obj.save(update_fields=['thumbnail'])
             self.stdout.write(f'  WebsiteProject [{"created" if created else "preserved"}]: {obj.title}')
@@ -152,7 +151,7 @@ class Command(BaseCommand):
                     'display_order': int(row['display_order'] or 0),
                 },
             )
-            if not created and cover and cover != design.cover_image and is_vercel_blob_url(cover):
+            if not created and cover and cover != design.cover_image and is_cloud_media_url(cover):
                 design.cover_image = cover
                 design.save(update_fields=['cover_image'])
 

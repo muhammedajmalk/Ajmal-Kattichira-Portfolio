@@ -129,13 +129,16 @@ python manage.py runserver 8000
 
 ---
 
-## Vercel Production Deployment
+## Vercel Production Deployment (Supabase PostgreSQL + Storage)
 
 `vercel.json` serves the static portfolio assets directly from the CDN and routes `/admin`, `/admin/*`, `/admin-assets/*`, `/api/*`, and `/media/*` to the Django WSGI entrypoint in `api/index.py`.
 
-Configure these environment variables in your Vercel Project Settings for permanent production storage:
-
-- **`DJANGO_SECRET_KEY`**: Long random secret string for Django cryptographic signing.
-- **`DATABASE_URL`** (or **`POSTGRES_URL`**): Connection string for a managed PostgreSQL database (e.g., Neon or Supabase via Vercel Marketplace). When unset on Vercel, the app falls back to `/tmp/portfolio.sqlite3` so `/admin` remains accessible, with a dashboard notice reminding you to attach PostgreSQL for permanent persistence.
-- **`BLOB_READ_WRITE_TOKEN`**: Optional Vercel Blob token for permanent cloud-hosted image & poster uploads (`portfolio/validators.py` automatically uploads to Vercel Blob when configured).
-- **`ADMIN_INIT_USERNAME`** & **`ADMIN_INIT_PASSWORD`** (optional): Auto-provisions the initial admin user on cold start. Alternatively, open `/admin` to complete the secure one-time admin account setup (automatically locked out once an admin exists).
+1. Run `supabase/migrations/001_portfolio_schema_rls_and_storage.sql` in your **Supabase SQL Editor** to configure Row Level Security (RLS), indexes, and the public `portfolio-media` Storage bucket.
+2. Configure these environment variables in your Vercel Project Settings (`Production` & `Preview`):
+   - **`DATABASE_URL`**: Supabase PostgreSQL Transaction Pooler URI (port `6543`, from Supabase → *Connect* → *Transaction pooler*).
+   - **`SUPABASE_URL`**: Your Supabase project URL (e.g., `https://wxycgwyykxpvzhnrwokl.supabase.co`).
+   - **`SUPABASE_SECRET_KEY`**: Your Supabase server-side secret key (`sb_secret_...` or `service_role`, from Supabase → *Settings* → *API Keys*) for permanent poster & thumbnail uploads in the `portfolio-media` bucket. *(Alternatively, connect Vercel Blob via `BLOB_READ_WRITE_TOKEN`.)*
+   - **`SUPABASE_STORAGE_BUCKET`**: `portfolio-media`
+   - **`DJANGO_SECRET_KEY`**: Long random secret string for Django cryptographic signing.
+   - **`ADMIN_INIT_USERNAME`** & **`ADMIN_INIT_PASSWORD`**: Initial admin credentials provisioned automatically on cold start (passwords are hashed in PostgreSQL and never stored in source code).
+3. Redeploy on Vercel. Once `DATABASE_URL` and cloud media storage are active, the Temporary Serverless Storage banner disappears automatically and all edits, projects, settings, and uploaded posters persist across deployments.
