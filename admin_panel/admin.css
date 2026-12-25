@@ -1251,6 +1251,100 @@ h1, h2, h3, h4, strong {
   object-fit: contain;
   border-radius: 6px;
 }
+
+/* Poster Upload Queue Optional SEO Inputs & Google Preview */
+.poster-seo-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+  background-color: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.poster-seo-toolbar input[type="text"] {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  background-color: var(--surface-card);
+  border: 1.5px solid rgba(9, 39, 20, 0.3);
+  border-radius: var(--radius-sm);
+  color: var(--navbar);
+  font-size: 0.84rem;
+}
+
+.poster-opt-toggle {
+  font-size: 0.82rem;
+  color: var(--navbar);
+  font-weight: 600;
+}
+
+.queue-seo-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  margin-top: 0.3rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed rgba(9, 39, 20, 0.2);
+}
+
+.queue-seo-input {
+  width: 100%;
+  padding: 0.38rem 0.55rem;
+  font-size: 0.76rem;
+  font-family: var(--font-sans);
+  color: var(--navbar);
+  background-color: var(--surface-card);
+  border: 1px solid rgba(9, 39, 20, 0.28);
+  border-radius: 6px;
+}
+
+.queue-seo-input:focus {
+  outline: none;
+  border-color: var(--background);
+  box-shadow: 0 0 0 2px rgba(165, 201, 74, 0.32);
+}
+
+.seo-serp-preview {
+  padding: 0.95rem 1.05rem;
+  background-color: var(--surface);
+  border: 1.5px solid var(--navbar);
+  border-radius: var(--radius-sm);
+}
+
+.seo-serp-label {
+  display: inline-block;
+  font-family: var(--font-code);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--background);
+  margin-bottom: 0.35rem;
+}
+
+.seo-serp-url {
+  font-family: var(--font-code);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.seo-serp-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--navbar);
+  margin: 0.2rem 0;
+}
+
+.seo-serp-desc {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
 .upload-dropzone input[type="file"] {
   position: absolute;
   inset: 0;

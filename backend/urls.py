@@ -20,9 +20,17 @@ urlpatterns = [
     re_path(r'^media/(?P<filepath>.+)$', portfolio_views.media_file_view, name='media-serve'),
     re_path(r'^assets/(?P<filepath>.+)$', portfolio_views.portfolio_asset_view, name='assets-serve'),
 
-    # Root Portfolio Static Files (styles.css, main.js, favicon.ico, favicon.svg, og-image.jpg, robots.txt, sitemap.xml, site.webmanifest)
+    # Dynamic Automated XML + Google Image Sitemap
+    path('sitemap.xml', portfolio_views.dynamic_sitemap_view, name='dynamic-sitemap'),
+
+    # Public Crawl-Friendly Graphic Design Gallery & Individual Poster SEO Pages
+    path('posters', portfolio_views.poster_gallery_page_view, name='poster-gallery-no-slash'),
+    path('posters/', portfolio_views.poster_gallery_page_view, name='poster-gallery'),
+    re_path(r'^posters/(?P<slug>[a-z0-9-]+)/?$', portfolio_views.poster_detail_page_view, name='poster-detail'),
+
+    # Root Portfolio Static Files (styles.css, main.js, favicon.ico, favicon.svg, og-image.jpg, robots.txt, site.webmanifest)
     re_path(
-        r'^(?P<filename>styles\.css|main\.js|favicon\.ico|favicon\.svg|og-image\.jpg|robots\.txt|sitemap\.xml|site\.webmanifest)$',
+        r'^(?P<filename>styles\.css|main\.js|favicon\.ico|favicon\.svg|og-image\.jpg|robots\.txt|site\.webmanifest)$',
         portfolio_views.root_static_file_view,
         name='root-static-file',
     ),

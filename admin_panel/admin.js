@@ -274,9 +274,9 @@
 
   /**
    * Uploads a single file directly to Vercel Blob via `@vercel/blob/client` `upload()`
-   * when Vercel Blob is active. Returns { mode: 'vercel_blob', blob, auth, ... }.
+   * when Vercel Blob is active. Supports descriptive SEO filenames via `seoFilenameBase`.
    */
-  async function uploadFileToVercelBlob(file, { folder, width = null, height = null, onProgress }) {
+  async function uploadFileToVercelBlob(file, { folder, width = null, height = null, seoFilenameBase = '', onProgress }) {
     const auth = await fetchUploadAuthConfig(folder);
     const validationErr = validateClientImageFile(file, auth.max_file_size_bytes);
     if (validationErr) {
@@ -295,7 +295,8 @@
     const folderPrefix = (auth.folders && auth.folders[folder]) || 'uploads/graphic_designs/gallery';
     const ext = getFileExtension(file.name);
     const mime = resolveImageMime(file);
-    const pathname = `${folderPrefix}/${sanitizeBlobStem(file.name)}${ext}`;
+    const stemSource = seoFilenameBase ? `${seoFilenameBase}${ext}` : file.name;
+    const pathname = `${folderPrefix}/${sanitizeBlobStem(stemSource)}${ext}`;
 
     const blob = await blobSdk.upload(pathname, file, {
       access: 'public',
@@ -928,7 +929,7 @@
         <div class="poster-admin-thumb-wrap">
           ${
             previewSrc
-              ? `<img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(d.title || 'Graphic design poster')}" class="poster-admin-thumb" loading="lazy">`
+              ? `<img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(d.alt_text || d.title || 'Graphic design poster')}" class="poster-admin-thumb" loading="lazy">`
               : `<div class="thumb-placeholder"><i class="fa-solid fa-image"></i><span>No image</span></div>`
           }
           <span class="status-pill ${d.is_published ? 'status-published' : 'status-draft'}">
@@ -938,7 +939,8 @@
         </div>
         <div class="media-info">
           <div class="media-name" title="${escapeHtml(d.title || 'Poster')}">${escapeHtml(d.title || 'Poster')}</div>
-          <div class="media-actions" style="justify-content: space-between; margin-top: 0.25rem;">
+          <div class="media-meta">${escapeHtml(d.category || 'Poster Design')}${d.image_width && d.image_height ? ` &bull; ${d.image_width}×${d.image_height}` : ''}</div>
+          <div class="media-actions" style="justify-content: space-between; margin-top: 0.25rem; flex-wrap: wrap;">
             <div class="action-group">
               <button type="button" class="btn btn-outline btn-xs js-gfx-order" data-id="${d.id}" data-dir="-1" title="Move Up" ${idx === 0 ? 'disabled' : ''}>
                 <i class="fa-solid fa-arrow-up"></i>
@@ -949,6 +951,16 @@
               <button type="button" class="btn btn-outline btn-xs js-gfx-toggle" data-id="${d.id}" title="${d.is_published ? 'Hide from portfolio' : 'Show on portfolio'}">
                 <i class="fa-solid ${d.is_published ? 'fa-eye-slash' : 'fa-eye'}"></i>
               </button>
+              <button type="button" class="btn btn-outline btn-xs js-gfx-seo-edit" data-id="${d.id}" title="Edit SEO Title, Alt Text & Description">
+                <i class="fa-solid fa-magnifying-glass-chart"></i> SEO
+              </button>
+              ${
+                d.slug && d.is_published
+                  ? `<a href="/posters/${escapeHtml(d.slug)}/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs" title="Open Public SEO Page">
+                       <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                     </a>`
+                  : ''
+              }
             </div>
             <button type="button" class="btn btn-danger btn-xs js-gfx-delete" data-id="${d.id}" title="Delete Poster">
               <i class="fa-solid fa-trash"></i>
@@ -968,6 +980,144 @@
     container.querySelectorAll('.js-gfx-order').forEach((btn) =>
       btn.addEventListener('click', () => reorderGraphicDesign(Number(btn.dataset.id), Number(btn.dataset.dir)))
     );
+    container.querySelectorAll('.js-gfx-seo-edit').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const poster = state.graphicDesigns.find((x) => x.id === Number(btn.dataset.id));
+        if (poster) openPosterSeoModal(poster);
+      })
+    );
+  }
+
+  function humanizePosterFilename(filename) {
+    const clean = String(filename || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean) return 'Graphic Design Poster';
+    return clean
+      .split(' ')
+      .map((w) => (w.length <= 4 && w === w.toUpperCase() ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+      .join(' ')
+      .slice(0, 120);
+  }
+
+  function updateSeoModalPreview() {
+    const titleInput = (document.getElementById('seo-poster-title')?.value || '').trim() || 'Graphic Design Poster';
+    const catInput = (document.getElementById('seo-poster-category')?.value || '').trim() || 'Poster Design';
+    const descInput = (document.getElementById('seo-poster-desc')?.value || '').trim();
+    const slugInput = (document.getElementById('seo-poster-slug')?.value || '').trim() || sanitizeBlobStem(titleInput);
+
+    const urlEl = document.getElementById('seo-preview-url');
+    const titleEl = document.getElementById('seo-preview-title');
+    const descEl = document.getElementById('seo-preview-desc');
+    const linkEl = document.getElementById('seo-open-public-link');
+
+    if (urlEl) urlEl.textContent = `https://ajmalkattichira.in/posters/${slugInput}/`;
+    if (titleEl) titleEl.textContent = `${titleInput} | ${catInput} — Ajmal Kattichira`;
+    if (descEl) {
+      descEl.textContent =
+        descInput ||
+        `Explore "${titleInput}", a custom ${catInput.toLowerCase()} created by Ajmal Kattichira (ZYNEX Advertising) in Nilambur, Malappuram, Kerala.`;
+    }
+    if (linkEl) linkEl.href = `/posters/${encodeURIComponent(slugInput)}/`;
+  }
+
+  function openPosterSeoModal(poster) {
+    document.getElementById('seo-poster-id').value = poster.id;
+    document.getElementById('seo-poster-title').value = poster.title || '';
+    document.getElementById('seo-poster-category').value = poster.category || 'Poster Design';
+    document.getElementById('seo-poster-alt').value = poster.alt_text || '';
+    document.getElementById('seo-poster-desc').value = poster.seo_description || poster.description || '';
+    document.getElementById('seo-poster-slug').value = poster.slug || '';
+    updateSeoModalPreview();
+    openModal('poster-seo-modal');
+  }
+
+  ['seo-poster-title', 'seo-poster-category', 'seo-poster-desc', 'seo-poster-slug'].forEach((id) => {
+    const input = document.getElementById(id);
+    if (input) input.addEventListener('input', updateSeoModalPreview);
+  });
+
+  const posterSeoForm = document.getElementById('poster-seo-form');
+  if (posterSeoForm) {
+    posterSeoForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const saveBtn = document.getElementById('seo-poster-save-btn');
+      const id = document.getElementById('seo-poster-id').value;
+      if (!id) return;
+      saveBtn.disabled = true;
+      try {
+        await apiFetch(`/graphic-designs/${id}/`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: document.getElementById('seo-poster-title').value.trim(),
+            category: document.getElementById('seo-poster-category').value.trim(),
+            alt_text: document.getElementById('seo-poster-alt').value.trim(),
+            seo_description: document.getElementById('seo-poster-desc').value.trim(),
+            description: document.getElementById('seo-poster-desc').value.trim(),
+            slug: document.getElementById('seo-poster-slug').value.trim(),
+          }),
+        });
+        showToast('Poster SEO metadata updated! Sitemap & Google Image tags synced.');
+        closeModal('poster-seo-modal');
+        await loadGraphicDesigns();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  /**
+   * Optional non-destructive WebP optimization for oversized PNG/JPEG posters (> 2 MB).
+   * Preserves exact original aspect ratio & crisp visual quality; never crops; skips small/WebP/AVIF files.
+   */
+  async function maybeOptimizePosterFile(file, seoTitle) {
+    const autoOptEl = document.getElementById('poster-auto-optimize');
+    const shouldOptimize = autoOptEl ? autoOptEl.checked : false;
+    const ext = getFileExtension(file.name);
+    const TWO_MB = 2 * 1024 * 1024;
+    const descriptiveStem = sanitizeBlobStem(seoTitle || file.name);
+
+    if (!shouldOptimize || file.size <= TWO_MB || !['.png', '.jpg', '.jpeg'].includes(ext)) {
+      return file;
+    }
+
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const elImg = new Image();
+        elImg.onload = () => resolve(elImg);
+        elImg.onerror = reject;
+        elImg.src = bitmapUrl;
+      });
+      URL.revokeObjectURL(bitmapUrl);
+
+      // Keep exact original aspect ratio; cap only ultra-huge print dimensions > 3200px longest side
+      const MAX_EDGE = 3200;
+      let targetW = img.naturalWidth;
+      let targetH = img.naturalHeight;
+      if (Math.max(targetW, targetH) > MAX_EDGE) {
+        const scale = MAX_EDGE / Math.max(targetW, targetH);
+        targetW = Math.round(targetW * scale);
+        targetH = Math.round(targetH * scale);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const webpBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9));
+      if (webpBlob && webpBlob.size > 0 && webpBlob.size < file.size * 0.92) {
+        return new File([webpBlob], `${descriptiveStem}.webp`, {
+          type: 'image/webp',
+          lastModified: file.lastModified,
+        });
+      }
+    } catch {
+      // Fall back safely to the original unmodified file
+    }
+    return file;
   }
 
   // --- Poster Upload Queue (Preview Before Upload, Direct Blob Progress & Retry) ---
@@ -1067,12 +1217,14 @@
             : item.status === 'done'
               ? 'is-done'
               : '';
+        const disabledSeo = item.status === 'uploading' || item.status === 'saving' || item.status === 'done' || item.status === 'invalid';
+        const autoTitlePlaceholder = humanizePosterFilename(item.file.name);
         return `
       <div class="upload-queue-card ${cardCls}" data-queue-uid="${escapeHtml(item.uid)}">
         <div class="upload-preview-stage">
           ${
             item.previewUrl
-              ? `<img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.file.name)}">`
+              ? `<img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.seoAlt || autoTitlePlaceholder)}">`
               : `<div class="thumb-placeholder"><i class="fa-solid fa-file-image"></i><span>No preview</span></div>`
           }
           <span class="upload-queue-badge ${st.cls}">${escapeHtml(badgeText)}</span>
@@ -1084,6 +1236,12 @@
             <div class="upload-progress-bar ${item.status === 'failed' || item.status === 'invalid' ? 'is-error' : ''}" style="width: ${item.progress}%;"></div>
           </div>
           ${item.error ? `<div class="upload-queue-err">${escapeHtml(item.error)}</div>` : ''}
+          <div class="queue-seo-fields">
+            <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoTitle" value="${escapeHtml(item.seoTitle || '')}" placeholder="Poster Title (auto: ${escapeHtml(autoTitlePlaceholder)})" ${disabledSeo ? 'disabled' : ''}>
+            <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoCategory" list="poster-category-options" value="${escapeHtml(item.seoCategory || '')}" placeholder="Category (default: Poster Design)" ${disabledSeo ? 'disabled' : ''}>
+            <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoAlt" value="${escapeHtml(item.seoAlt || '')}" placeholder="Image Alt Text (auto-generated if blank)" ${disabledSeo ? 'disabled' : ''}>
+            <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoDescription" value="${escapeHtml(item.seoDescription || '')}" placeholder="SEO Description (auto-generated if blank)" ${disabledSeo ? 'disabled' : ''}>
+          </div>
           <div class="upload-queue-footer">
             <div>
               ${
@@ -1103,6 +1261,12 @@
       })
       .join('');
 
+    grid.querySelectorAll('.js-q-seo').forEach((inp) =>
+      inp.addEventListener('input', () => {
+        const entry = state.posterQueue.find((i) => i.uid === inp.dataset.uid);
+        if (entry) entry[inp.dataset.field] = inp.value;
+      })
+    );
     grid.querySelectorAll('.js-queue-remove').forEach((btn) =>
       btn.addEventListener('click', () => removePosterQueueItem(btn.dataset.uid))
     );
@@ -1145,6 +1309,8 @@
     const maxBytes = state.uploadConfig?.max_file_size_bytes || DEFAULT_MAX_UPLOAD_BYTES;
     let invalidAdded = 0;
 
+    const defaultCat = (document.getElementById('poster-default-category')?.value || '').trim() || 'Poster Design';
+
     for (const file of files) {
       const uid = `pq-${++queueSeq}-${Date.now()}`;
       const validationErr = validateClientImageFile(file, maxBytes);
@@ -1156,6 +1322,10 @@
         previewUrl,
         width: null,
         height: null,
+        seoTitle: '',
+        seoCategory: defaultCat,
+        seoAlt: '',
+        seoDescription: '',
         status: validationErr ? 'invalid' : 'ready',
         progress: 0,
         error: validationErr || '',
@@ -1195,10 +1365,18 @@
     renderPosterQueue();
 
     try {
-      const directRes = await uploadFileToVercelBlob(item.file, {
+      const seoTitle = (item.seoTitle || '').trim();
+      const seoCategory = (item.seoCategory || '').trim() || (document.getElementById('poster-default-category')?.value || '').trim() || 'Poster Design';
+      const seoAlt = (item.seoAlt || '').trim();
+      const seoDescription = (item.seoDescription || '').trim();
+
+      const uploadFile = await maybeOptimizePosterFile(item.file, seoTitle || humanizePosterFilename(item.file.name));
+
+      const directRes = await uploadFileToVercelBlob(uploadFile, {
         folder: 'graphic_gallery',
         width: item.width,
         height: item.height,
+        seoFilenameBase: seoTitle || humanizePosterFilename(item.file.name),
         onProgress: (pct) => {
           item.progress = Math.max(2, Math.min(95, pct));
           renderPosterQueue();
@@ -1210,25 +1388,33 @@
         item.progress = 96;
         renderPosterQueue();
 
-        const rawStem = item.file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
         await apiFetch('/graphic-designs/register-blob/', {
           method: 'POST',
           body: JSON.stringify({
             url: directRes.blob.url,
             pathname: directRes.blob.pathname,
-            title: rawStem || 'Poster',
+            title: seoTitle || humanizePosterFilename(item.file.name),
+            category: seoCategory,
+            alt_text: seoAlt,
+            seo_description: seoDescription,
             content_type: directRes.blob.contentType || directRes.mime,
-            size_bytes: item.file.size,
+            size_bytes: uploadFile.size,
             width: item.width,
             height: item.height,
             is_published: true,
           }),
         });
       } else {
-        // Local development fallback (single-file XHR with live upload progress)
+        // Local development fallback (single-file XHR with live upload progress & SEO fields)
         const formData = new FormData();
-        formData.append('images', item.file);
+        formData.append('images', uploadFile);
         formData.append('is_published', 'true');
+        if (seoTitle) formData.append('title', seoTitle);
+        if (seoCategory) formData.append('category', seoCategory);
+        if (seoAlt) formData.append('alt_text', seoAlt);
+        if (seoDescription) formData.append('seo_description', seoDescription);
+        if (item.width) formData.append('image_width', String(item.width));
+        if (item.height) formData.append('image_height', String(item.height));
         await xhrUploadFormData('/graphic-designs/bulk-upload/', formData, (pct) => {
           item.progress = Math.max(2, Math.min(99, pct));
           renderPosterQueue();
@@ -1565,6 +1751,8 @@
       document.getElementById('set-github').value = s.github_url || '';
       document.getElementById('set-linkedin').value = s.linkedin_url || '';
       document.getElementById('set-instagram').value = s.instagram_url || '';
+      const gscEl = document.getElementById('set-gsc-token');
+      if (gscEl) gscEl.value = s.google_site_verification || '';
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1585,6 +1773,7 @@
         github_url: document.getElementById('set-github').value.trim(),
         linkedin_url: document.getElementById('set-linkedin').value.trim(),
         instagram_url: document.getElementById('set-instagram').value.trim(),
+        google_site_verification: (document.getElementById('set-gsc-token')?.value || '').trim(),
       };
       await apiFetch('/site-settings/', { method: 'PUT', body: JSON.stringify(payload) });
       showToast('Site settings saved successfully.');

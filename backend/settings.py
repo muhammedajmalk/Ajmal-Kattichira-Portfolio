@@ -226,6 +226,7 @@ ADMIN_SESSION_COOKIE_NAME = 'ajmal_admin_session'
 ADMIN_SESSION_HOURS = int(os.environ.get('ADMIN_SESSION_HOURS', '24'))
 
 # Optional Google Integrations (configure real values via environment variables)
+SITE_CANONICAL_URL = os.environ.get('SITE_CANONICAL_URL', 'https://ajmalkattichira.in').strip().rstrip('/')
 GOOGLE_SITE_VERIFICATION = os.environ.get('GOOGLE_SITE_VERIFICATION', '').strip()
 GA4_MEASUREMENT_ID = os.environ.get('GA4_MEASUREMENT_ID', '').strip()
 

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/admin-assets/admin.css?v=3">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=4">
 </head>
 <body>
 
@@ -356,11 +356,11 @@
             </div>
           </div>
 
-          <!-- Poster Upload Queue (Preview Before Upload, Live Progress & Retry) -->
+          <!-- Poster Upload Queue (Preview Before Upload, Optional SEO Fields, Progress & Retry) -->
           <div id="poster-upload-queue-panel" class="panel upload-queue-panel hidden" style="margin-bottom: 1.5rem;">
             <div class="panel-header upload-queue-header">
               <div>
-                <h3><i class="fa-solid fa-layer-group"></i> Poster Upload Queue</h3>
+                <h3><i class="fa-solid fa-layer-group"></i> Poster Upload Queue &amp; Auto-SEO</h3>
                 <span class="muted-note" id="poster-queue-summary">0 files selected</span>
               </div>
               <div class="action-group upload-queue-actions">
@@ -374,6 +374,25 @@
                   <i class="fa-solid fa-cloud-arrow-up"></i> Upload Posters
                 </button>
               </div>
+            </div>
+
+            <div class="poster-seo-toolbar">
+              <div class="field-group" style="margin-bottom: 0; min-width: 220px;">
+                <label for="poster-default-category">Default Category (optional)</label>
+                <input type="text" id="poster-default-category" list="poster-category-options" value="Poster Design" placeholder="Poster Design">
+                <datalist id="poster-category-options">
+                  <option value="Poster Design"></option>
+                  <option value="Social Media Design"></option>
+                  <option value="Branding &amp; Identity"></option>
+                  <option value="Event Poster"></option>
+                  <option value="Print &amp; Layout"></option>
+                  <option value="Thumbnail Design"></option>
+                </datalist>
+              </div>
+              <label class="switch-label poster-opt-toggle" title="Compresses very large PNG/JPEG files (> 2 MB) to crisp WebP while preserving exact aspect ratio and dimensions.">
+                <input type="checkbox" id="poster-auto-optimize" checked>
+                <span>Optimize large images (&gt;2 MB) for fast web loading without cropping</span>
+              </label>
             </div>
 
             <div id="poster-upload-overall" class="upload-overall-wrap hidden">
@@ -484,6 +503,16 @@
                   <label for="set-instagram">Instagram URL</label>
                   <input type="url" id="set-instagram" name="instagram_url">
                 </div>
+              </div>
+
+              <div class="field-group">
+                <label for="set-gsc-token">Google Search Console Verification Code (optional)</label>
+                <input type="text" id="set-gsc-token" name="google_site_verification" placeholder="Paste your Google Search Console verification token or meta tag">
+                <span class="muted-note" style="display:block;margin-top:0.35rem;">
+                  Leave blank until verified. You can also set <code>GOOGLE_SITE_VERIFICATION</code> in Vercel Environment Variables.
+                  Live sitemap: <a href="/sitemap.xml" target="_blank" rel="noopener noreferrer" style="color:var(--background);font-weight:600;">/sitemap.xml</a>
+                  &bull; Public gallery: <a href="/posters/" target="_blank" rel="noopener noreferrer" style="color:var(--background);font-weight:600;">/posters/</a>
+                </span>
               </div>
 
               <div class="form-actions">
@@ -664,6 +693,64 @@
     </div>
   </div>
 
+  <!-- MODAL: EDIT POSTER SEO METADATA -->
+  <div id="poster-seo-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="poster-seo-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="poster-seo-modal-title"><i class="fa-solid fa-magnifying-glass-chart"></i> Edit Poster SEO &amp; Google Image Metadata</h3>
+        <button type="button" class="modal-close" data-close-modal="poster-seo-modal" aria-label="Close">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="poster-seo-form" class="admin-form">
+        <input type="hidden" id="seo-poster-id">
+
+        <div class="form-row">
+          <div class="field-group">
+            <label for="seo-poster-title">Poster Title</label>
+            <input type="text" id="seo-poster-title" placeholder="Leave empty to auto-generate from filename">
+          </div>
+          <div class="field-group">
+            <label for="seo-poster-category">Category</label>
+            <input type="text" id="seo-poster-category" list="poster-category-options" placeholder="Poster Design">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="seo-poster-alt">Image Alt Text (Google Images indexing)</label>
+          <input type="text" id="seo-poster-alt" maxlength="300" placeholder="Leave empty for automatic descriptive alt text">
+        </div>
+
+        <div class="field-group">
+          <label for="seo-poster-desc">SEO Description</label>
+          <textarea id="seo-poster-desc" rows="3" maxlength="320" placeholder="Leave empty for automatic SEO description"></textarea>
+        </div>
+
+        <div class="field-group">
+          <label for="seo-poster-slug">Public Page URL Slug</label>
+          <input type="text" id="seo-poster-slug" placeholder="auto-generated-from-title">
+        </div>
+
+        <div class="seo-serp-preview">
+          <span class="seo-serp-label">Google Search Preview</span>
+          <div id="seo-preview-url" class="seo-serp-url">https://ajmalkattichira.in/posters/...</div>
+          <div id="seo-preview-title" class="seo-serp-title">Poster Title | Poster Design — Ajmal Kattichira</div>
+          <div id="seo-preview-desc" class="seo-serp-desc">Automatic SEO description preview...</div>
+        </div>
+
+        <div class="modal-footer">
+          <a id="seo-open-public-link" href="/posters/" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="margin-right:auto;">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i> Open Public Page
+          </a>
+          <button type="button" class="btn btn-outline" data-close-modal="poster-seo-modal">Cancel</button>
+          <button type="submit" id="seo-poster-save-btn" class="btn btn-primary">
+            <i class="fa-solid fa-floppy-disk"></i> Save SEO Metadata
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div id="admin-toast" class="admin-toast" role="status" aria-live="polite">
     <i id="admin-toast-icon" class="fa-solid fa-circle-check"></i>
@@ -671,6 +758,6 @@
   </div>
 
   <script src="/admin-assets/vercel-blob-client.js?v=1"></script>
-  <script src="/admin-assets/admin.js?v=2"></script>
+  <script src="/admin-assets/admin.js?v=3"></script>
 </body>
 </html>

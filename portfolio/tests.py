@@ -554,3 +554,119 @@ class PortfolioBackendAPITests(TestCase):
             format='multipart',
         )
         self.assertEqual(fail_avif.status_code, 400)
+
+    def test_automatic_poster_seo_dynamic_sitemap_and_gsc_verification(self):
+        import json
+        import re
+        import xml.etree.ElementTree as ET
+
+        self.login_admin()
+
+        # 1. Upload a poster with ALL optional SEO fields omitted -> auto-defaults + dimensions generated
+        auto_up = self.client.post(
+            '/api/graphic-designs/bulk-upload/',
+            {'images': [make_test_image('ramadan_offer_2026.png', fmt='PNG', size=(1080, 1350))]},
+            format='multipart',
+        )
+        self.assertEqual(auto_up.status_code, 201)
+        auto_poster = auto_up.json()['designs'][0]
+        self.assertTrue(auto_poster['slug'])
+        self.assertIn('Ramadan Offer 2026', auto_poster['title'])
+        self.assertEqual(auto_poster['category'], 'Poster Design')
+        self.assertIn('Ajmal Kattichira', auto_poster['alt_text'])
+        self.assertIn('ZYNEX Advertising', auto_poster['seo_description'])
+        self.assertEqual(auto_poster['image_width'], 1080)
+        self.assertEqual(auto_poster['image_height'], 1350)
+
+        # 2. Register a direct Vercel Blob poster with custom SEO metadata
+        blob_url = 'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/nilambur-expo-poster.webp'
+        custom_up = self.client.post(
+            '/api/graphic-designs/register-blob/',
+            {
+                'url': blob_url,
+                'pathname': 'uploads/graphic_designs/gallery/nilambur-expo-poster.webp',
+                'title': 'Nilambur Business Expo Poster',
+                'category': 'Event Poster',
+                'alt_text': 'Nilambur Business Expo 2026 official promotional poster design',
+                'seo_description': 'Promotional event poster crafted for Nilambur Business Expo 2026 by Ajmal Kattichira.',
+                'width': 1200,
+                'height': 1500,
+                'is_published': True,
+            },
+            format='json',
+        )
+        self.assertEqual(custom_up.status_code, 201)
+        custom_poster = custom_up.json()['design']
+        self.assertEqual(custom_poster['slug'], 'nilambur-business-expo-poster')
+        self.assertEqual(custom_poster['category'], 'Event Poster')
+
+        # 3. Public Graphic Design Gallery (/posters/) renders crawlable HTML + JSON-LD + lazy loading
+        gal_res = self.public_client.get('/posters/')
+        self.assertEqual(gal_res.status_code, 200)
+        gal_html = gal_res.content.decode('utf-8')
+        self.assertIn('https://ajmalkattichira.in/posters/', gal_html)
+        self.assertIn(custom_poster['alt_text'], gal_html)
+        self.assertIn('loading="lazy"', gal_html)
+        self.assertIn('ImageGallery', gal_html)
+
+        # 4. Individual Poster SEO Page (/posters/<slug>/) renders OG image + ImageObject JSON-LD
+        det_res = self.public_client.get(f"/posters/{custom_poster['slug']}/")
+        self.assertEqual(det_res.status_code, 200)
+        det_html = det_res.content.decode('utf-8')
+        self.assertIn(f'property="og:image" content="{blob_url}"', det_html)
+        self.assertIn('property="og:image:width" content="1200"', det_html)
+        self.assertIn('property="og:image:height" content="1500"', det_html)
+        self.assertIn('ImageObject', det_html)
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', det_html, re.S)
+        self.assertGreaterEqual(len(blocks), 1)
+        json.loads(blocks[0])
+
+        # 5. Dynamic /sitemap.xml parses cleanly as XML + Google Image Sitemap and includes both posters
+        sm_res = self.public_client.get('/sitemap.xml')
+        self.assertEqual(sm_res.status_code, 200)
+        self.assertIn('application/xml', sm_res['Content-Type'])
+        sm_xml = sm_res.content.decode('utf-8')
+        root = ET.fromstring(sm_xml)
+        ns = {
+            'sm': 'http://www.sitemaps.org/schemas/sitemap/0.9',
+            'img': 'http://www.google.com/schemas/sitemap-image/1.1',
+        }
+        locs = [el.text for el in root.findall('sm:url/sm:loc', ns)]
+        img_locs = [el.text for el in root.findall('sm:url/img:image/img:loc', ns)]
+        self.assertIn('https://ajmalkattichira.in/', locs)
+        self.assertIn('https://ajmalkattichira.in/posters/', locs)
+        self.assertIn('https://ajmalkattichira.in/services/graphic-design/', locs)
+        self.assertIn(f"https://ajmalkattichira.in/posters/{custom_poster['slug']}/", locs)
+        self.assertIn(blob_url, img_locs)
+
+        # 6. Unpublishing removes poster from /sitemap.xml and returns 404 on public detail URL
+        unpub = self.client.patch(
+            f"/api/graphic-designs/{custom_poster['id']}/",
+            {'is_published': False},
+            format='json',
+        )
+        self.assertEqual(unpub.status_code, 200)
+        self.assertEqual(self.public_client.get(f"/posters/{custom_poster['slug']}/").status_code, 404)
+        sm_after = self.public_client.get('/sitemap.xml').content.decode('utf-8')
+        self.assertNotIn(f"/posters/{custom_poster['slug']}/", sm_after)
+
+        # 7. robots.txt allows public pages + posters and blocks admin routes
+        rob_res = self.public_client.get('/robots.txt')
+        self.assertEqual(rob_res.status_code, 200)
+        rob_txt = b''.join(rob_res.streaming_content).decode('utf-8')
+        rob_res.close()
+        self.assertIn('Allow: /posters/', rob_txt)
+        self.assertIn('Disallow: /admin/', rob_txt)
+        self.assertIn('Sitemap: https://ajmalkattichira.in/sitemap.xml', rob_txt)
+
+        # 8. Admin Site Settings GSC verification accepts pasted meta tag, sanitizes token, and injects cleanly
+        gsc_save = self.client.put(
+            '/api/site-settings/',
+            {'google_site_verification': '<meta name="google-site-verification" content="realGscToken_987">'},
+            format='json',
+        )
+        self.assertEqual(gsc_save.status_code, 200)
+        self.assertEqual(gsc_save.json()['google_site_verification'], 'realGscToken_987')
+
+        gal_with_gsc = self.public_client.get('/posters/').content.decode('utf-8')
+        self.assertIn('name="google-site-verification" content="realGscToken_987"', gal_with_gsc)

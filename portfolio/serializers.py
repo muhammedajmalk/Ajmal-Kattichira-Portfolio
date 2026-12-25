@@ -95,35 +95,57 @@ class GraphicDesignImageSerializer(serializers.ModelSerializer):
 class GraphicDesignSerializer(serializers.ModelSerializer):
     gallery_images = GraphicDesignImageSerializer(many=True, read_only=True)
     image_count = serializers.SerializerMethodField()
+    public_url = serializers.SerializerMethodField()
 
     class Meta:
         model = GraphicDesign
         fields = [
             'id',
             'title',
+            'slug',
             'description',
+            'seo_description',
+            'alt_text',
             'category',
             'cover_image',
+            'image_width',
+            'image_height',
             'gallery_images',
             'image_count',
+            'public_url',
             'is_published',
             'display_order',
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'gallery_images', 'image_count', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'gallery_images', 'image_count', 'public_url', 'created_at', 'updated_at']
+        extra_kwargs = {
+            'slug': {'required': False, 'allow_blank': True, 'validators': []},
+            'seo_description': {'required': False, 'allow_blank': True},
+            'alt_text': {'required': False, 'allow_blank': True},
+            'image_width': {'required': False, 'allow_null': True},
+            'image_height': {'required': False, 'allow_null': True},
+        }
 
     def get_image_count(self, obj: GraphicDesign) -> int:
         count = obj.gallery_images.count()
         return count + (1 if obj.cover_image else 0)
 
+    def get_public_url(self, obj: GraphicDesign) -> str:
+        return f'/posters/{obj.slug}/' if obj.slug else '/posters/'
+
     def validate_title(self, value: str) -> str:
-        cleaned = (value or '').strip()
-        return cleaned or 'Poster'
+        return (value or '').strip()
 
     def validate_category(self, value: str) -> str:
         cleaned = (value or '').strip()
         return cleaned or 'Poster Design'
+
+    def validate_seo_description(self, value: str) -> str:
+        return (value or '').strip()[:320]
+
+    def validate_alt_text(self, value: str) -> str:
+        return (value or '').strip()[:300]
 
 
 class ContactInquirySerializer(serializers.ModelSerializer):
@@ -165,9 +187,14 @@ class SiteSettingsSerializer(serializers.ModelSerializer):
             'github_url',
             'linkedin_url',
             'instagram_url',
+            'google_site_verification',
             'updated_at',
         ]
         read_only_fields = ['updated_at']
+
+    def validate_google_site_verification(self, value: str) -> str:
+        from .seo import sanitize_google_verification_token
+        return sanitize_google_verification_token(value)
 
 
 class ActivityLogSerializer(serializers.ModelSerializer):

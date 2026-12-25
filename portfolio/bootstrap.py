@@ -22,10 +22,27 @@ def ensure_serverless_ready() -> None:
         if _BOOTSTRAPPED:
             return
 
-        # 1. Run migrations if any core portfolio table is not present yet
+        # 1. Run migrations if any core portfolio table or SEO column is not present yet
         existing_tables = set(connection.introspection.table_names())
-        required_tables = {'portfolio_admin', 'portfolio_website_project', 'portfolio_contact_inquiry'}
-        if not required_tables.issubset(existing_tables):
+        required_tables = {'portfolio_admin', 'portfolio_website_project', 'portfolio_graphic_design', 'portfolio_contact_inquiry'}
+        needs_migrate = not required_tables.issubset(existing_tables)
+        if not needs_migrate:
+            try:
+                with connection.cursor() as cursor:
+                    gfx_cols = {
+                        col.name
+                        for col in connection.introspection.get_table_description(cursor, 'portfolio_graphic_design')
+                    }
+                    site_cols = {
+                        col.name
+                        for col in connection.introspection.get_table_description(cursor, 'portfolio_site_settings')
+                    }
+                if not {'slug', 'seo_description', 'alt_text'}.issubset(gfx_cols) or 'google_site_verification' not in site_cols:
+                    needs_migrate = True
+            except Exception:
+                needs_migrate = True
+
+        if needs_migrate:
             call_command('migrate', '--noinput', verbosity=0)
 
         # 2. Seed initial portfolio content only if both project tables are empty

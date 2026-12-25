@@ -1,6 +1,9 @@
 User-agent: *
 Allow: /
+Allow: /posters/
 Allow: /services/
+Allow: /assets/
+Allow: /media/
 Disallow: /admin
 Disallow: /admin/
 Disallow: /api/admin/

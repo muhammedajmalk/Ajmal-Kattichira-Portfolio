@@ -12,6 +12,9 @@
   "rewrites": [
     { "source": "/api/blob-upload/", "destination": "/api/blob-upload" },
     { "source": "/api/((?!blob-upload(?:/|$)).*)", "destination": "/api/index.py" },
+    { "source": "/sitemap.xml", "destination": "/api/index.py" },
+    { "source": "/posters", "destination": "/api/index.py" },
+    { "source": "/posters/(.*)", "destination": "/api/index.py" },
     { "source": "/admin", "destination": "/api/index.py" },
     { "source": "/admin/(.*)", "destination": "/api/index.py" },
     { "source": "/admin-assets/(.*)", "destination": "/api/index.py" },

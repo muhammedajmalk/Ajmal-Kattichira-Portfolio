@@ -34,6 +34,12 @@ from .serializers import (
     SiteSettingsSerializer,
     WebsiteProjectSerializer,
 )
+from .seo import get_active_google_verification, humanize_filename
+from .seo_pages import (
+    build_dynamic_sitemap_xml,
+    render_poster_detail_html,
+    render_poster_gallery_html,
+)
 from .validators import (
     ALLOWED_EXTENSIONS,
     ALLOWED_MIME_TYPES,
@@ -114,7 +120,7 @@ def _serve_html_with_google_tags(relative_path: str):
 
     html = target.read_text(encoding='utf-8')
     snippets = []
-    gsc = getattr(settings, 'GOOGLE_SITE_VERIFICATION', '').strip()
+    gsc = get_active_google_verification()
     if gsc and 'google-site-verification' not in html:
         snippets.append(f'  <meta name="google-site-verification" content="{html_escape(gsc)}">')
 
@@ -150,6 +156,43 @@ def service_page_view(request, slug: str):
     if clean not in ALLOWED_SERVICE_SLUGS:
         raise Http404('Service page not found')
     return _serve_html_with_google_tags(f'services/{clean}/index.html')
+
+
+def dynamic_sitemap_view(request):
+    """Automatically generated XML + Google Image Sitemap synced with live DB content."""
+    xml_body = build_dynamic_sitemap_xml()
+    response = HttpResponse(xml_body, content_type='application/xml; charset=utf-8')
+    response['Cache-Control'] = 'public, max-age=300, s-maxage=300, stale-while-revalidate=600'
+    return response
+
+
+def poster_gallery_page_view(request):
+    """Server-rendered, Google-crawlable Graphic Design Poster Gallery at /posters/."""
+    posters = list(
+        GraphicDesign.objects.filter(is_published=True).prefetch_related('gallery_images')
+    )
+    html = render_poster_gallery_html(posters)
+    response = HttpResponse(html, content_type='text/html; charset=utf-8')
+    response['Cache-Control'] = 'public, max-age=120, s-maxage=300, stale-while-revalidate=600'
+    return response
+
+
+def poster_detail_page_view(request, slug: str):
+    """Server-rendered SEO & Google Images page for an individual published poster."""
+    poster = get_object_or_404(
+        GraphicDesign.objects.prefetch_related('gallery_images'),
+        slug=slug,
+        is_published=True,
+    )
+    related = list(
+        GraphicDesign.objects.filter(is_published=True)
+        .exclude(pk=poster.pk)
+        .order_by('display_order', '-created_at')[:6]
+    )
+    html = render_poster_detail_html(poster, related)
+    response = HttpResponse(html, content_type='text/html; charset=utf-8')
+    response['Cache-Control'] = 'public, max-age=120, s-maxage=300, stale-while-revalidate=600'
+    return response
 
 
 def admin_panel_view(request, subpath=''):
@@ -844,15 +887,24 @@ class GraphicDesignRegisterBlobView(APIView):
 
             raw_title = str(item.get('title') or '').strip()
             if not raw_title:
-                raw_title = Path(pathname).stem.replace('-', ' ').replace('_', ' ').strip()
-            title = (raw_title[:120] or f'Poster {max_order + idx}')
+                raw_title = humanize_filename(pathname)
+            title = raw_title[:200]
+            category = str(item.get('category') or '').strip()[:100] or 'Poster Design'
+            seo_description = str(item.get('seo_description') or '').strip()[:320]
+            alt_text = str(item.get('alt_text') or '').strip()[:300]
+            width_val = parse_int_field(item.get('width') or item.get('image_width'), 0) or None
+            height_val = parse_int_field(item.get('height') or item.get('image_height'), 0) or None
             is_published = parse_bool_field(item.get('is_published'), True)
 
             design = GraphicDesign.objects.create(
                 title=title,
-                description='',
-                category='Poster Design',
+                description=seo_description,
+                seo_description=seo_description,
+                alt_text=alt_text,
+                category=category,
                 cover_image=clean_url,
+                image_width=width_val,
+                image_height=height_val,
                 is_published=is_published,
                 display_order=max_order + idx,
             )
@@ -920,17 +972,43 @@ class GraphicDesignBulkUploadView(APIView):
             raise ValidationError({'images': 'Please select at least one poster image to upload.'})
 
         is_published = parse_bool_field(request.data.get('is_published'), True)
+        req_title = str(request.data.get('title', '')).strip()
+        req_category = str(request.data.get('category', '')).strip() or 'Poster Design'
+        req_seo_desc = str(request.data.get('seo_description', '')).strip()[:320]
+        req_alt_text = str(request.data.get('alt_text', '')).strip()[:300]
+        req_width = parse_int_field(request.data.get('image_width') or request.data.get('width'), 0) or None
+        req_height = parse_int_field(request.data.get('image_height') or request.data.get('height'), 0) or None
+
         max_order = GraphicDesign.objects.order_by('-display_order').values_list('display_order', flat=True).first() or 0
         created = []
 
         for idx, img_file in enumerate(files, start=1):
+            img_w, img_h = req_width, req_height
+            if not (img_w and img_h):
+                try:
+                    img_file.seek(0)
+                    with Image.open(img_file) as pil_im:
+                        img_w, img_h = pil_im.width, pil_im.height
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        img_file.seek(0)
+                    except Exception:
+                        pass
+
             saved_url = save_uploaded_image(img_file, 'graphic_gallery')
-            stem = Path(img_file.name or 'poster').stem.replace('-', ' ').replace('_', ' ').strip()
+            inferred_title = humanize_filename(img_file.name or '')
+            chosen_title = req_title if (req_title and len(files) == 1) else (inferred_title or f'Poster {max_order + idx}')
             design = GraphicDesign.objects.create(
-                title=(stem[:120] or f'Poster {max_order + idx}'),
-                description='',
-                category='Poster Design',
+                title=chosen_title,
+                description=req_seo_desc,
+                seo_description=req_seo_desc,
+                alt_text=req_alt_text,
+                category=req_category,
                 cover_image=saved_url,
+                image_width=img_w,
+                image_height=img_h,
                 is_published=is_published,
                 display_order=max_order + idx,
             )

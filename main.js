@@ -206,7 +206,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function updateLightboxFrame() {
     if (!lightboxImages.length || !lbMainImg) return;
-    lbMainImg.src = lightboxImages[lightboxIndex];
+    const current = lightboxImages[lightboxIndex];
+    const src = typeof current === 'string' ? current : current.src;
+    const alt = typeof current === 'string' ? 'Graphic design poster preview' : (current.alt || current.title || 'Graphic design poster preview');
+    lbMainImg.src = src;
+    lbMainImg.alt = alt;
     const hasMultiple = lightboxImages.length > 1;
     if (lbPrevBtn) lbPrevBtn.style.display = hasMultiple ? 'flex' : 'none';
     if (lbNextBtn) lbNextBtn.style.display = hasMultiple ? 'flex' : 'none';
@@ -353,20 +357,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const grid = document.getElementById('graphic-designs-grid');
     if (!grid) return;
 
-    // Collect every published poster image into a pure image-only gallery (no text, titles, or buttons)
-    const posterUrls = [];
+    // Collect every published poster image into a pure image-only gallery with SEO alt text & dimensions
+    const posterItems = [];
+    const seenUrls = new Set();
     (designs || []).forEach(d => {
-      if (d.cover_image && !posterUrls.includes(d.cover_image)) {
-        posterUrls.push(d.cover_image);
+      const fallbackAlt = d.alt_text || `${d.title || 'Graphic design poster'} — ${d.category || 'Poster Design'} by Ajmal Kattichira (ZYNEX Advertising)`;
+      if (d.cover_image && !seenUrls.has(d.cover_image)) {
+        seenUrls.add(d.cover_image);
+        posterItems.push({
+          src: d.cover_image,
+          alt: fallbackAlt,
+          title: d.title || 'Graphic Design Poster',
+          width: d.image_width || null,
+          height: d.image_height || null,
+        });
       }
       (d.gallery_images || []).forEach(g => {
-        if (g.image_path && !posterUrls.includes(g.image_path)) {
-          posterUrls.push(g.image_path);
+        if (g.image_path && !seenUrls.has(g.image_path)) {
+          seenUrls.add(g.image_path);
+          posterItems.push({
+            src: g.image_path,
+            alt: g.caption || fallbackAlt,
+            title: d.title || 'Graphic Design Poster',
+            width: null,
+            height: null,
+          });
         }
       });
     });
 
-    if (!posterUrls.length) {
+    if (!posterItems.length) {
       grid.innerHTML = `
         <div class="portfolio-empty-state">
           <p>No published Graphic Design posters yet.</p>
@@ -374,14 +394,17 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    grid.innerHTML = posterUrls.map((src, idx) => `
-      <button type="button" class="poster-tile" data-poster-idx="${idx}" aria-label="View graphic design poster ${idx + 1}">
-        <img src="${escapeHtml(src)}" alt="Graphic design poster ${idx + 1} by Ajmal Kattichira — ZYNEX Advertising" loading="lazy" decoding="async" class="poster-tile-img">
-      </button>`).join('');
+    grid.innerHTML = posterItems.map((item, idx) => {
+      const dimAttrs = item.width && item.height ? ` width="${Number(item.width)}" height="${Number(item.height)}"` : '';
+      return `
+      <button type="button" class="poster-tile" data-poster-idx="${idx}" aria-label="View ${escapeHtml(item.title)}">
+        <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.alt)}"${dimAttrs} loading="lazy" decoding="async" class="poster-tile-img">
+      </button>`;
+    }).join('');
 
     grid.querySelectorAll('.poster-tile').forEach(tile => {
       tile.addEventListener('click', () => {
-        openPosterLightbox(posterUrls, Number(tile.dataset.posterIdx));
+        openPosterLightbox(posterItems, Number(tile.dataset.posterIdx));
       });
     });
   }

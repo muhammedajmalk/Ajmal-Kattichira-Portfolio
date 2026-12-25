@@ -101,9 +101,14 @@ class GraphicDesign(models.Model):
     """Graphic Design & Poster works (strictly separate from Website Development)."""
 
     title = models.CharField(max_length=200, blank=True, default='Poster')
+    slug = models.SlugField(max_length=220, unique=True, blank=True, db_index=True)
     description = models.TextField(blank=True, default='')
+    seo_description = models.TextField(blank=True, default='')
+    alt_text = models.CharField(max_length=300, blank=True, default='')
     category = models.CharField(max_length=100, default='Poster Design')
     cover_image = models.CharField(max_length=500, blank=True, default='')
+    image_width = models.PositiveIntegerField(null=True, blank=True)
+    image_height = models.PositiveIntegerField(null=True, blank=True)
     is_published = models.BooleanField(default=True, db_index=True)
     display_order = models.IntegerField(default=0, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -115,6 +120,30 @@ class GraphicDesign(models.Model):
 
     def __str__(self) -> str:
         return self.title
+
+    def save(self, *args, **kwargs):
+        from .seo import build_poster_seo_defaults, generate_unique_slug
+
+        defaults = build_poster_seo_defaults(
+            title=self.title,
+            category=self.category,
+            seo_description=self.seo_description or self.description,
+            alt_text=self.alt_text,
+            filename=self.cover_image,
+        )
+        self.title = defaults['title']
+        self.category = defaults['category']
+        self.alt_text = defaults['alt_text']
+        self.seo_description = defaults['seo_description']
+
+        desired_slug = (self.slug or '').strip()
+        if not desired_slug:
+            self.slug = generate_unique_slug(GraphicDesign, self.title, exclude_pk=self.pk)
+        else:
+            # Ensure manually supplied slug is normalized and unique
+            self.slug = generate_unique_slug(GraphicDesign, desired_slug, exclude_pk=self.pk)
+
+        super().save(*args, **kwargs)
 
 
 class GraphicDesignImage(models.Model):
@@ -162,6 +191,7 @@ class SiteSettings(models.Model):
         max_length=500,
         default='https://www.instagram.com/ajmal__kattichira/?hl=en',
     )
+    google_site_verification = models.CharField(max_length=255, blank=True, default='')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
