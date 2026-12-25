@@ -27,6 +27,9 @@ urlpatterns = [
         name='root-static-file',
     ),
 
+    # Dedicated Local SEO Service Pages
+    re_path(r'^services/(?P<slug>[a-z0-9-]+)/?$', portfolio_views.service_page_view, name='service-page'),
+
     # Main Public Portfolio Homepage
     path('', portfolio_views.portfolio_home_view, name='portfolio-home'),
 ]

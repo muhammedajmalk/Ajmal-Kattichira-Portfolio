@@ -11,6 +11,11 @@ urlpatterns = [
     path('admin/me/', views.AdminMeView.as_view(), name='api-admin-me'),
     path('admin/dashboard/', views.AdminDashboardStatsView.as_view(), name='api-admin-dashboard'),
     path('admin/media/', views.AdminMediaLibraryView.as_view(), name='api-admin-media'),
+    path('admin/inquiries/', views.AdminContactInquiryListView.as_view(), name='api-admin-inquiries'),
+    path('admin/inquiries/<int:pk>/', views.AdminContactInquiryDetailView.as_view(), name='api-admin-inquiry-detail'),
+
+    # Public 3-Field Contact Inquiry Submission
+    path('contact/', views.ContactInquiryCreateView.as_view(), name='api-contact-create'),
 
     # Website Development Projects
     path('website-projects/', views.WebsiteProjectListCreateView.as_view(), name='api-website-list'),
@@ -19,6 +24,7 @@ urlpatterns = [
 
     # Graphic Design & Posters
     path('graphic-designs/', views.GraphicDesignListCreateView.as_view(), name='api-graphic-list'),
+    path('graphic-designs/bulk-upload/', views.GraphicDesignBulkUploadView.as_view(), name='api-graphic-bulk-upload'),
     path('graphic-designs/reorder/', views.GraphicDesignReorderView.as_view(), name='api-graphic-reorder'),
     path('graphic-designs/<int:pk>/', views.GraphicDesignDetailView.as_view(), name='api-graphic-detail'),
     path('graphic-designs/<int:pk>/images/', views.GraphicDesignGalleryUploadView.as_view(), name='api-graphic-gallery-upload'),

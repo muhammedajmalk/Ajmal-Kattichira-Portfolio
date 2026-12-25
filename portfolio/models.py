@@ -100,7 +100,7 @@ class WebsiteProject(models.Model):
 class GraphicDesign(models.Model):
     """Graphic Design & Poster works (strictly separate from Website Development)."""
 
-    title = models.CharField(max_length=200)
+    title = models.CharField(max_length=200, blank=True, default='Poster')
     description = models.TextField(blank=True, default='')
     category = models.CharField(max_length=100, default='Poster Design')
     cover_image = models.CharField(max_length=500, blank=True, default='')
@@ -190,3 +190,20 @@ class ActivityLog(models.Model):
 
     def __str__(self) -> str:
         return f'{self.action} {self.entity_type}: {self.entity_title}'
+
+
+class ContactInquiry(models.Model):
+    """Simplified 3-field Contact Form submissions (Full Name, Subject, Contact Number)."""
+
+    full_name = models.CharField(max_length=150)
+    subject = models.CharField(max_length=200)
+    contact_number = models.CharField(max_length=32)
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'portfolio_contact_inquiry'
+        ordering = ['-created_at']
+
+    def __str__(self) -> str:
+        return f'{self.full_name} — {self.subject} ({self.contact_number})'

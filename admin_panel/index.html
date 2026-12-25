@@ -292,6 +292,16 @@
               </div>
             </div>
           </div>
+
+          <div class="panel" style="margin-top: 1.5rem;">
+            <div class="panel-header">
+              <h3><i class="fa-solid fa-phone-volume"></i> Contact Form Inquiries</h3>
+              <span class="muted-note" id="inquiries-count-note">0 inquiries</span>
+            </div>
+            <div id="contact-inquiries-list" class="activity-list">
+              <div class="empty-state-inline">Loading contact inquiries...</div>
+            </div>
+          </div>
         </section>
 
         <!-- PAGE 2: WEBSITE DEVELOPMENT MANAGEMENT -->
@@ -316,26 +326,34 @@
           <div id="website-list-container" class="items-grid"></div>
         </section>
 
-        <!-- PAGE 3: GRAPHIC DESIGN MANAGEMENT -->
+        <!-- PAGE 3: GRAPHIC DESIGN IMAGE GALLERY -->
         <section id="page-graphic" class="admin-page hidden">
           <div class="toolbar">
             <div class="toolbar-filters">
-              <div class="search-box">
-                <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="search" id="graphic-search" placeholder="Search graphic designs & posters...">
-              </div>
               <select id="graphic-status-filter" class="select-input">
-                <option value="all">All Status</option>
-                <option value="published">Published Only</option>
-                <option value="draft">Unpublished Only</option>
+                <option value="all">All Posters</option>
+                <option value="published">Visible Only</option>
+                <option value="draft">Hidden Only</option>
               </select>
+              <span class="muted-note" id="graphic-gallery-count">0 posters</span>
             </div>
-            <button type="button" id="add-graphic-btn" class="btn btn-primary">
-              <i class="fa-solid fa-plus"></i> Add Graphic Design
-            </button>
+            <div class="media-upload-bar">
+              <label for="graphic-bulk-upload-input" class="btn btn-primary" id="add-graphic-btn">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Poster Images
+              </label>
+              <input type="file" id="graphic-bulk-upload-input" accept=".jpg,.jpeg,.png,.webp" multiple hidden>
+            </div>
           </div>
 
-          <div id="graphic-list-container" class="items-grid"></div>
+          <div class="upload-dropzone" id="graphic-dropzone" style="margin-bottom: 1.5rem;">
+            <input type="file" id="graphic-dropzone-input" accept=".jpg,.jpeg,.png,.webp" multiple>
+            <div class="upload-hint">
+              <i class="fa-solid fa-images"></i>
+              <span><strong>Image-Only Poster Gallery:</strong> Click or drop multiple JPG, PNG, or WEBP posters here — no descriptions or links required.</span>
+            </div>
+          </div>
+
+          <div id="graphic-list-container" class="media-grid"></div>
         </section>
 
         <!-- PAGE 4: MEDIA LIBRARY -->

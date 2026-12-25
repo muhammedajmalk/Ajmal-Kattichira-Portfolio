@@ -1,9 +1,11 @@
 import json
+import re
 from rest_framework import serializers
 
 from .models import (
     ActivityLog,
     Admin,
+    ContactInquiry,
     GraphicDesign,
     GraphicDesignImage,
     SiteSettings,
@@ -116,14 +118,38 @@ class GraphicDesignSerializer(serializers.ModelSerializer):
         return count + (1 if obj.cover_image else 0)
 
     def validate_title(self, value: str) -> str:
-        cleaned = value.strip()
-        if len(cleaned) < 2:
-            raise serializers.ValidationError('Design title must be at least 2 characters.')
-        return cleaned
+        cleaned = (value or '').strip()
+        return cleaned or 'Poster'
 
     def validate_category(self, value: str) -> str:
-        cleaned = value.strip()
+        cleaned = (value or '').strip()
         return cleaned or 'Poster Design'
+
+
+class ContactInquirySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContactInquiry
+        fields = ['id', 'full_name', 'subject', 'contact_number', 'is_read', 'created_at']
+        read_only_fields = ['id', 'created_at']
+
+    def validate_full_name(self, value: str) -> str:
+        cleaned = (value or '').strip()
+        if len(cleaned) < 2:
+            raise serializers.ValidationError('Please enter your full name.')
+        return cleaned
+
+    def validate_subject(self, value: str) -> str:
+        cleaned = (value or '').strip()
+        if len(cleaned) < 2:
+            raise serializers.ValidationError('Please enter a subject.')
+        return cleaned
+
+    def validate_contact_number(self, value: str) -> str:
+        cleaned = (value or '').strip()
+        digits = re.sub(r'\D', '', cleaned)
+        if not re.match(r'^[\d\s+\-()]{7,32}$', cleaned) or not (7 <= len(digits) <= 15):
+            raise serializers.ValidationError('Please enter a valid contact phone number (7–15 digits).')
+        return cleaned
 
 
 class SiteSettingsSerializer(serializers.ModelSerializer):

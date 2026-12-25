@@ -194,13 +194,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   bindOverviewToggles(document);
 
-  // 6. GRAPHIC DESIGN LIGHTBOX GALLERY VIEWER
+  // 6. IMAGE-ONLY GRAPHIC DESIGN LIGHTBOX VIEWER
   const lightbox = document.getElementById('design-lightbox');
-  const lbCategory = document.getElementById('lightbox-category');
-  const lbTitle = document.getElementById('lightbox-title');
-  const lbDesc = document.getElementById('lightbox-desc');
   const lbMainImg = document.getElementById('lightbox-main-img');
-  const lbThumbs = document.getElementById('lightbox-thumbs');
   const lbCloseBtn = document.getElementById('lightbox-close-btn');
   const lbPrevBtn = document.getElementById('lightbox-prev-btn');
   const lbNextBtn = document.getElementById('lightbox-next-btn');
@@ -214,47 +210,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasMultiple = lightboxImages.length > 1;
     if (lbPrevBtn) lbPrevBtn.style.display = hasMultiple ? 'flex' : 'none';
     if (lbNextBtn) lbNextBtn.style.display = hasMultiple ? 'flex' : 'none';
-
-    if (lbThumbs) {
-      lbThumbs.querySelectorAll('.lightbox-thumb-btn').forEach((btn, idx) => {
-        btn.classList.toggle('active', idx === lightboxIndex);
-      });
-    }
   }
 
-  function openDesignLightbox(design) {
-    if (!lightbox) return;
-    const allImgs = [];
-    if (design.cover_image) allImgs.push(design.cover_image);
-    (design.gallery_images || []).forEach(g => {
-      if (g.image_path && !allImgs.includes(g.image_path)) {
-        allImgs.push(g.image_path);
-      }
-    });
-    if (!allImgs.length) return;
-
-    lightboxImages = allImgs;
-    lightboxIndex = 0;
-    if (lbCategory) lbCategory.textContent = design.category || 'Graphic Design';
-    if (lbTitle) lbTitle.textContent = design.title || 'Graphic Design';
-    if (lbDesc) lbDesc.textContent = design.description || '';
-
-    if (lbThumbs) {
-      lbThumbs.innerHTML = allImgs.length > 1
-        ? allImgs.map((src, i) => `
-          <button type="button" class="lightbox-thumb-btn ${i === 0 ? 'active' : ''}" data-idx="${i}" aria-label="View image ${i + 1}">
-            <img src="${escapeHtml(src)}" alt="Preview ${i + 1}">
-          </button>`).join('')
-        : '';
-
-      lbThumbs.querySelectorAll('.lightbox-thumb-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          lightboxIndex = Number(btn.dataset.idx);
-          updateLightboxFrame();
-        });
-      });
-    }
-
+  function openPosterLightbox(images, startIndex = 0) {
+    if (!lightbox || !images.length) return;
+    lightboxImages = images;
+    lightboxIndex = Math.max(0, Math.min(startIndex, images.length - 1));
     updateLightboxFrame();
     lightbox.removeAttribute('inert');
     lightbox.setAttribute('aria-hidden', 'false');
@@ -323,13 +284,37 @@ document.addEventListener('DOMContentLoaded', () => {
         : '';
 
       const thumbHtml = p.thumbnail
-        ? `<img src="${escapeHtml(p.thumbnail)}" alt="${escapeHtml(p.title)}" ${idx > 0 ? 'loading="lazy"' : ''} decoding="async" class="project-img">`
-        : `<div class="portfolio-empty-state" style="border:none;border-radius:0;"><i class="fa-solid fa-globe" style="font-size:2.5rem;color:var(--secondary);"></i></div>`;
+        ? `<img src="${escapeHtml(p.thumbnail)}" alt="${escapeHtml(p.title)} live website preview" ${idx > 0 ? 'loading="lazy"' : ''} decoding="async" class="project-img">`
+        : `<div class="portfolio-empty-state" style="border:none;border-radius:0;"><i class="fa-solid fa-globe" style="font-size:2.5rem;color:var(--forest);"></i></div>`;
+
+      let hostLabel = 'live-preview';
+      if (p.live_url) {
+        try {
+          hostLabel = new URL(p.live_url).hostname.replace(/^www\./, '');
+        } catch {
+          hostLabel = p.live_url.replace(/^https?:\/\//, '').split('/')[0];
+        }
+      }
 
       return `
         <div class="project-card featured-project-card" data-category="website" data-project-id="${p.id}">
-          <div class="project-img-wrapper">
-            ${thumbHtml}
+          <div class="project-img-wrapper device-stage">
+            <div class="browser-mockup">
+              <div class="browser-chrome" aria-hidden="true">
+                <div class="browser-dots">
+                  <span class="dot-red"></span>
+                  <span class="dot-amber"></span>
+                  <span class="dot-green"></span>
+                </div>
+                <div class="browser-url-bar">
+                  <i class="fa-solid fa-lock"></i>
+                  <span>${escapeHtml(hostLabel)}</span>
+                </div>
+              </div>
+              <div class="browser-screen">
+                ${thumbHtml}
+              </div>
+            </div>
             <div class="project-overlay">
               <button type="button" class="icon-btn toggle-overview-trigger" aria-label="Toggle Project Overview"><i class="fa-solid fa-eye"></i></button>
               ${p.live_url ? `<a href="${escapeHtml(p.live_url)}" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Visit Live Website"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : ''}
@@ -377,44 +362,35 @@ document.addEventListener('DOMContentLoaded', () => {
     const grid = document.getElementById('graphic-designs-grid');
     if (!grid) return;
 
-    if (!designs.length) {
+    // Collect every published poster image into a pure image-only gallery (no text, titles, or buttons)
+    const posterUrls = [];
+    (designs || []).forEach(d => {
+      if (d.cover_image && !posterUrls.includes(d.cover_image)) {
+        posterUrls.push(d.cover_image);
+      }
+      (d.gallery_images || []).forEach(g => {
+        if (g.image_path && !posterUrls.includes(g.image_path)) {
+          posterUrls.push(g.image_path);
+        }
+      });
+    });
+
+    if (!posterUrls.length) {
       grid.innerHTML = `
         <div class="portfolio-empty-state">
-          <p>No published Graphic Design works yet.</p>
+          <p>No published Graphic Design posters yet.</p>
         </div>`;
       return;
     }
 
-    grid.innerHTML = designs.map(d => {
-      const count = d.image_count || (d.cover_image ? 1 : 0);
-      return `
-        <article class="graphic-card" data-design-id="${d.id}" tabindex="0" role="button" aria-label="View ${escapeHtml(d.title)} gallery">
-          <div class="graphic-cover-wrap">
-            ${d.cover_image
-              ? `<img src="${escapeHtml(d.cover_image)}" alt="${escapeHtml(d.title)}" loading="lazy" decoding="async" class="graphic-cover-img">`
-              : `<div class="portfolio-empty-state" style="border:none;border-radius:0;"><i class="fa-solid fa-palette" style="font-size:2.5rem;color:var(--secondary);"></i></div>`}
-            ${count > 0 ? `<span class="gallery-count-badge"><i class="fa-solid fa-images"></i> ${count} ${count === 1 ? 'Image' : 'Images'}</span>` : ''}
-          </div>
-          <div class="graphic-card-body">
-            <div class="project-category">${escapeHtml(d.category || 'Graphic Design')}</div>
-            <h3 class="graphic-card-title">${escapeHtml(d.title)}</h3>
-            <p class="graphic-card-desc">${escapeHtml(d.description || '')}</p>
-            <div>
-              <span class="btn btn-outline btn-sm"><i class="fa-solid fa-expand"></i> View Design</span>
-            </div>
-          </div>
-        </article>`;
-    }).join('');
+    grid.innerHTML = posterUrls.map((src, idx) => `
+      <button type="button" class="poster-tile" data-poster-idx="${idx}" aria-label="View graphic design poster ${idx + 1}">
+        <img src="${escapeHtml(src)}" alt="Graphic design poster ${idx + 1} by Ajmal Kattichira — ZYNEX Advertising" loading="lazy" decoding="async" class="poster-tile-img">
+      </button>`).join('');
 
-    grid.querySelectorAll('.graphic-card').forEach(card => {
-      const designObj = designs.find(x => x.id === Number(card.dataset.designId));
-      if (!designObj) return;
-      card.addEventListener('click', () => openDesignLightbox(designObj));
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openDesignLightbox(designObj);
-        }
+    grid.querySelectorAll('.poster-tile').forEach(tile => {
+      tile.addEventListener('click', () => {
+        openPosterLightbox(posterUrls, Number(tile.dataset.posterIdx));
       });
     });
   }
@@ -456,7 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const s = await res.json();
         const emailText = document.querySelector('#contact .contact-info-item:nth-child(1) p');
         const locText = document.querySelector('#contact .contact-info-item:nth-child(2) p');
-        const availText = document.querySelector('#contact .contact-info-item:nth-child(3) p');
+        const availText = document.querySelector('#contact .contact-info-item:nth-child(4) p');
         if (emailText && s.contact_email) emailText.textContent = s.contact_email;
         if (locText && s.location) locText.textContent = s.location;
         if (availText && s.availability) availText.textContent = s.availability;
@@ -566,23 +542,82 @@ document.addEventListener('DOMContentLoaded', () => {
     skillCards.forEach((card) => skillObserver.observe(card));
   }
 
-  // 9. CONTACT FORM SUBMISSION & TOAST NOTIFICATION
+  // 9. SIMPLIFIED 3-FIELD CONTACT FORM SUBMISSION (Full Name, Subject, Contact Number)
   const contactForm = document.getElementById('contact-form');
   const toast = document.getElementById('toast');
+  const toastTitle = document.getElementById('toast-title');
+  const toastBody = document.getElementById('toast-body');
+  const toastIcon = document.getElementById('toast-icon');
+  let toastHideTimer = null;
+
+  function showFormToast(title, body, isError = false) {
+    if (!toast) return;
+    if (toastTitle) toastTitle.textContent = title;
+    if (toastBody) toastBody.textContent = body;
+    if (toastIcon) {
+      toastIcon.className = isError ? 'fa-solid fa-circle-exclamation' : 'fa-solid fa-circle-check';
+      toastIcon.style.color = isError ? '#D96A3B' : 'var(--secondary)';
+    }
+    toast.classList.add('show');
+    clearTimeout(toastHideTimer);
+    toastHideTimer = setTimeout(() => toast.classList.remove('show'), 4200);
+  }
 
   if (contactForm) {
-    contactForm.addEventListener('submit', (e) => {
+    contactForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const nameInput = document.getElementById('contact-name');
+      const subjectInput = document.getElementById('contact-subject');
+      const phoneInput = document.getElementById('contact-phone');
+      const submitBtn = document.getElementById('contact-submit-btn');
 
-      // Show feedback toast
-      if (toast) {
-        toast.classList.add('show');
-        setTimeout(() => {
-          toast.classList.remove('show');
-        }, 4000);
+      const full_name = (nameInput?.value || '').trim();
+      const subject = (subjectInput?.value || '').trim();
+      const contact_number = (phoneInput?.value || '').trim();
+      const digits = contact_number.replace(/\D/g, '');
+
+      if (full_name.length < 2) {
+        showFormToast('Full Name Required', 'Please enter your full name.', true);
+        nameInput?.focus();
+        return;
+      }
+      if (subject.length < 2) {
+        showFormToast('Subject Required', 'Please enter a subject for your inquiry.', true);
+        subjectInput?.focus();
+        return;
+      }
+      if (digits.length < 7 || digits.length > 15) {
+        showFormToast('Valid Contact Number Required', 'Please enter a valid phone number (7–15 digits).', true);
+        phoneInput?.focus();
+        return;
       }
 
-      contactForm.reset();
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const res = await fetch(`${API_BASE}/contact/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ full_name, subject, contact_number }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg =
+            data.detail ||
+            (typeof data === 'object' ? Object.values(data).flat().join(' ') : '') ||
+            'Unable to submit inquiry. Please try again.';
+          showFormToast('Submission Error', msg, true);
+          return;
+        }
+        showFormToast(
+          'Inquiry Submitted Successfully!',
+          data.message || 'Thank you for contacting Ajmal Kattichira. I will get back to you soon.'
+        );
+        contactForm.reset();
+      } catch {
+        showFormToast('Network Error', 'Could not reach the server. You can also message directly on WhatsApp (+91 9747380130).', true);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
     });
   }
 

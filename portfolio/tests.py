@@ -339,3 +339,88 @@ class PortfolioBackendAPITests(TestCase):
         ):
             dash_temp = self.client.get('/api/admin/dashboard/').json()
             self.assertFalse(dash_temp['storage_info']['is_permanent'])
+
+    def test_bulk_poster_upload_and_three_field_contact_api(self):
+        # 1. Public 3-field contact inquiry works without email or message
+        bad_phone = self.public_client.post(
+            '/api/contact/',
+            {'full_name': 'Ajmal Client', 'subject': 'New Website', 'contact_number': '123'},
+            format='json',
+        )
+        self.assertEqual(bad_phone.status_code, 400)
+
+        ok_inq = self.public_client.post(
+            '/api/contact/',
+            {'full_name': 'Ajmal Client', 'subject': 'Website Development', 'contact_number': '+91 9747380130'},
+            format='json',
+        )
+        self.assertEqual(ok_inq.status_code, 201)
+        inq_id = ok_inq.json()['inquiry']['id']
+
+        # Unauthenticated admin inquiry access blocked
+        self.assertEqual(self.public_client.get('/api/admin/inquiries/').status_code, 401)
+
+        # Authenticated admin reads and deletes inquiry
+        self.login_admin()
+        inq_list = self.client.get('/api/admin/inquiries/')
+        self.assertEqual(inq_list.status_code, 200)
+        self.assertEqual(inq_list.json()['count'], 1)
+        self.assertEqual(self.client.delete(f'/api/admin/inquiries/{inq_id}/').status_code, 200)
+
+        # 2. Bulk multi-poster upload requires zero title/description/links
+        bulk = self.client.post(
+            '/api/graphic-designs/bulk-upload/',
+            {
+                'images': [
+                    make_test_image('poster_a.png', fmt='PNG'),
+                    make_test_image('poster_b.webp', fmt='WEBP'),
+                ]
+            },
+            format='multipart',
+        )
+        self.assertEqual(bulk.status_code, 201)
+        self.assertEqual(bulk.json()['count'], 2)
+
+        # Reorder & delete work
+        ids = [d['id'] for d in bulk.json()['designs']]
+        reord = self.client.post(
+            '/api/graphic-designs/reorder/',
+            {'order': [{'id': ids[1], 'display_order': 1}, {'id': ids[0], 'display_order': 2}]},
+            format='json',
+        )
+        self.assertEqual(reord.status_code, 200)
+        self.assertEqual(self.client.delete(f'/api/graphic-designs/{ids[0]}/').status_code, 200)
+
+    def test_seo_service_pages_jsonld_and_google_env_injection(self):
+        import json
+        import re
+
+        pages = [
+            '/',
+            '/services/website-development/',
+            '/services/graphic-design/',
+            '/services/social-media-design/',
+            '/services/ecommerce-development/',
+        ]
+        for url in pages:
+            resp = self.public_client.get(url)
+            self.assertEqual(resp.status_code, 200, f'Failed to load {url}')
+            html = resp.content.decode('utf-8')
+            blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+            self.assertGreaterEqual(len(blocks), 1, f'Missing JSON-LD on {url}')
+            for blk in blocks:
+                parsed = json.loads(blk)
+                self.assertEqual(parsed.get('@context'), 'https://schema.org')
+            # No fake verification or GA4 tags when env vars are unset
+            self.assertNotIn('google-site-verification', html)
+            self.assertNotIn('googletagmanager.com/gtag/js', html)
+
+        # When env vars are configured, tags inject cleanly
+        with override_settings(
+            GOOGLE_SITE_VERIFICATION='test-gsc-token-xyz',
+            GA4_MEASUREMENT_ID='G-TEST123456',
+        ):
+            resp = self.public_client.get('/')
+            html = resp.content.decode('utf-8')
+            self.assertIn('content="test-gsc-token-xyz"', html)
+            self.assertIn('gtag/js?id=G-TEST123456', html)

@@ -1,4 +1,9 @@
 User-agent: *
 Allow: /
+Allow: /services/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /api/admin/
+Disallow: /django-admin/
 
-Sitemap: https://www.ajmalkattichira.in/sitemap.xml
+Sitemap: https://ajmalkattichira.in/sitemap.xml

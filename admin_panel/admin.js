@@ -319,7 +319,8 @@
   });
   document.getElementById('qa-add-graphic').addEventListener('click', () => {
     navigateTo('graphic');
-    openGraphicModal(null);
+    const picker = document.getElementById('graphic-bulk-upload-input');
+    if (picker) picker.click();
   });
   document.getElementById('qa-media-library').addEventListener('click', () => navigateTo('media'));
   document.getElementById('qa-site-settings').addEventListener('click', () => navigateTo('settings'));
@@ -369,12 +370,10 @@
       const items = stats.recent_activities || [];
       if (!items.length) {
         listEl.innerHTML = '<div class="empty-state-inline">No recent activities yet.</div>';
-        return;
-      }
-
-      listEl.innerHTML = items
-        .map(
-          (a) => `
+      } else {
+        listEl.innerHTML = items
+          .map(
+            (a) => `
         <div class="activity-item">
           <div>
             <div class="activity-main">
@@ -385,10 +384,62 @@
           </div>
           <span class="activity-time">${escapeHtml(formatRelativeDate(a.created_at))}</span>
         </div>`
-        )
-        .join('');
+          )
+          .join('');
+      }
+
+      loadContactInquiries();
     } catch (err) {
       showToast(err.message, true);
+    }
+  }
+
+  async function loadContactInquiries() {
+    const listEl = document.getElementById('contact-inquiries-list');
+    const countNote = document.getElementById('inquiries-count-note');
+    if (!listEl) return;
+    try {
+      const data = await apiFetch('/admin/inquiries/');
+      const items = data.inquiries || [];
+      if (countNote) countNote.textContent = `${items.length} inquir${items.length === 1 ? 'y' : 'ies'}`;
+      if (!items.length) {
+        listEl.innerHTML = '<div class="empty-state-inline">No contact inquiries yet.</div>';
+        return;
+      }
+      listEl.innerHTML = items
+        .map(
+          (inq) => `
+        <div class="activity-item">
+          <div>
+            <div class="activity-main">
+              <strong>${escapeHtml(inq.full_name)}</strong> &mdash; <em>${escapeHtml(inq.subject)}</em>
+            </div>
+            <div class="activity-meta"><i class="fa-solid fa-phone"></i> ${escapeHtml(inq.contact_number)}</div>
+          </div>
+          <div class="action-group">
+            <span class="activity-time">${escapeHtml(formatRelativeDate(inq.created_at))}</span>
+            <button type="button" class="btn btn-danger btn-xs js-del-inquiry" data-id="${inq.id}" title="Delete Inquiry">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </div>
+        </div>`
+        )
+        .join('');
+
+      listEl.querySelectorAll('.js-del-inquiry').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!window.confirm('Delete this contact inquiry?')) return;
+          try {
+            await apiFetch(`/admin/inquiries/${Number(btn.dataset.id)}/`, { method: 'DELETE' });
+            showToast('Inquiry deleted.');
+            loadContactInquiries();
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        });
+      });
+    } catch {
+      listEl.innerHTML = '<div class="empty-state-inline">Unable to load inquiries.</div>';
     }
   }
 
@@ -632,11 +683,11 @@
   }
 
   // =========================================================================
-  // 3. GRAPHIC DESIGN & POSTERS MANAGEMENT
+  // 3. GRAPHIC DESIGN — IMAGE-ONLY POSTER GALLERY MANAGEMENT
   // =========================================================================
   async function loadGraphicDesigns() {
     const container = document.getElementById('graphic-list-container');
-    container.innerHTML = '<div class="empty-state"><div class="spinner" style="margin:0 auto 1rem;"></div><p>Loading Graphic Design works...</p></div>';
+    container.innerHTML = '<div class="empty-state"><div class="spinner" style="margin:0 auto 1rem;"></div><p>Loading poster gallery...</p></div>';
     try {
       const data = await apiFetch('/graphic-designs/?scope=admin');
       state.graphicDesigns = data.designs || [];
@@ -649,46 +700,47 @@
 
   function renderGraphicDesigns() {
     const container = document.getElementById('graphic-list-container');
-    const q = (document.getElementById('graphic-search').value || '').toLowerCase().trim();
     const statusFilter = document.getElementById('graphic-status-filter').value;
+    const countEl = document.getElementById('graphic-gallery-count');
 
     const filtered = state.graphicDesigns.filter((d) => {
       if (statusFilter === 'published' && !d.is_published) return false;
       if (statusFilter === 'draft' && d.is_published) return false;
-      if (q && !`${d.title} ${d.description} ${d.category}`.toLowerCase().includes(q)) return false;
       return true;
     });
+
+    if (countEl) {
+      countEl.textContent = `${filtered.length} poster${filtered.length === 1 ? '' : 's'}`;
+    }
 
     if (!filtered.length) {
       container.innerHTML = `
         <div class="empty-state">
-          <i class="fa-solid fa-palette"></i>
-          <h4>No Graphic Design Works Found</h4>
-          <p>Click "Add Graphic Design" to upload posters, branding works, and multi-image galleries.</p>
+          <i class="fa-solid fa-images"></i>
+          <h4>No Posters Uploaded Yet</h4>
+          <p>Use "Upload Poster Images" above to upload one or multiple posters directly to the gallery.</p>
         </div>`;
       return;
     }
 
     container.innerHTML = filtered
-      .map(
-        (d, idx) => `
-      <article class="item-card" data-graphic-id="${d.id}">
-        <div class="item-thumb-wrap">
+      .map((d, idx) => {
+        const previewSrc = d.cover_image || (d.gallery_images && d.gallery_images[0] ? d.gallery_images[0].image_path : '');
+        return `
+      <div class="media-card" data-graphic-id="${d.id}">
+        <div class="item-thumb-wrap" style="height: 220px;">
           ${
-            d.cover_image
-              ? `<img src="${escapeHtml(d.cover_image)}" alt="${escapeHtml(d.title)}" class="item-thumb">`
-              : `<div class="thumb-placeholder"><i class="fa-solid fa-image"></i><span>No cover image</span></div>`
+            previewSrc
+              ? `<img src="${escapeHtml(previewSrc)}" alt="Graphic design poster" class="item-thumb" loading="lazy">`
+              : `<div class="thumb-placeholder"><i class="fa-solid fa-image"></i><span>No image</span></div>`
           }
           <span class="status-pill ${d.is_published ? 'status-published' : 'status-draft'}">
-            ${d.is_published ? 'Published' : 'Unpublished'}
+            ${d.is_published ? 'Visible' : 'Hidden'}
           </span>
-          <span class="order-pill">Order #${d.display_order}</span>
+          <span class="order-pill">#${idx + 1}</span>
         </div>
-        <div class="item-body">
-          <div class="item-category">${escapeHtml(d.category)} &bull; ${d.image_count} image${d.image_count === 1 ? '' : 's'}</div>
-          <h4 class="item-title">${escapeHtml(d.title)}</h4>
-          <p class="item-desc">${escapeHtml(d.description || 'No description provided.')}</p>
-          <div class="item-actions">
+        <div class="media-info">
+          <div class="media-actions" style="justify-content: space-between; margin-top: 0;">
             <div class="action-group">
               <button type="button" class="btn btn-outline btn-xs js-gfx-order" data-id="${d.id}" data-dir="-1" title="Move Up" ${idx === 0 ? 'disabled' : ''}>
                 <i class="fa-solid fa-arrow-up"></i>
@@ -696,31 +748,19 @@
               <button type="button" class="btn btn-outline btn-xs js-gfx-order" data-id="${d.id}" data-dir="1" title="Move Down" ${idx === filtered.length - 1 ? 'disabled' : ''}>
                 <i class="fa-solid fa-arrow-down"></i>
               </button>
-              <button type="button" class="btn btn-outline btn-xs js-gfx-toggle" data-id="${d.id}">
+              <button type="button" class="btn btn-outline btn-xs js-gfx-toggle" data-id="${d.id}" title="${d.is_published ? 'Hide from portfolio' : 'Show on portfolio'}">
                 <i class="fa-solid ${d.is_published ? 'fa-eye-slash' : 'fa-eye'}"></i>
-                ${d.is_published ? 'Unpublish' : 'Publish'}
               </button>
             </div>
-            <div class="action-group">
-              <button type="button" class="btn btn-outline btn-xs js-gfx-edit" data-id="${d.id}">
-                <i class="fa-solid fa-pen"></i> Edit
-              </button>
-              <button type="button" class="btn btn-danger btn-xs js-gfx-delete" data-id="${d.id}">
-                <i class="fa-solid fa-trash"></i>
-              </button>
-            </div>
+            <button type="button" class="btn btn-danger btn-xs js-gfx-delete" data-id="${d.id}" title="Delete Poster">
+              <i class="fa-solid fa-trash"></i>
+            </button>
           </div>
         </div>
-      </article>`
-      )
+      </div>`;
+      })
       .join('');
 
-    container.querySelectorAll('.js-gfx-edit').forEach((btn) =>
-      btn.addEventListener('click', () => {
-        const design = state.graphicDesigns.find((x) => x.id === Number(btn.dataset.id));
-        if (design) openGraphicModal(design);
-      })
-    );
     container.querySelectorAll('.js-gfx-delete').forEach((btn) =>
       btn.addEventListener('click', () => deleteGraphicDesign(Number(btn.dataset.id)))
     );
@@ -732,136 +772,42 @@
     );
   }
 
-  document.getElementById('graphic-search').addEventListener('input', renderGraphicDesigns);
-  document.getElementById('graphic-status-filter').addEventListener('change', renderGraphicDesigns);
-  document.getElementById('add-graphic-btn').addEventListener('click', () => openGraphicModal(null));
-
-  function renderExistingGalleryImages(design) {
-    const wrap = document.getElementById('gfx-existing-gallery');
-    const grid = document.getElementById('gfx-existing-gallery-grid');
-    const imgs = (design && design.gallery_images) || [];
-    if (!imgs.length) {
-      wrap.classList.add('hidden');
-      grid.innerHTML = '';
-      return;
-    }
-    wrap.classList.remove('hidden');
-    grid.innerHTML = imgs
-      .map(
-        (img) => `
-      <div class="gallery-thumb-box">
-        <img src="${escapeHtml(img.image_path)}" alt="Gallery poster">
-        <button type="button" class="gallery-remove-btn js-del-gallery-img" data-design-id="${design.id}" data-image-id="${img.id}" title="Remove image">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>`
-      )
-      .join('');
-
-    grid.querySelectorAll('.js-del-gallery-img').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const designId = Number(btn.dataset.designId);
-        const imageId = Number(btn.dataset.imageId);
-        try {
-          await apiFetch(`/graphic-designs/${designId}/images/${imageId}/`, { method: 'DELETE' });
-          showToast('Gallery image removed.');
-          const refreshed = await apiFetch(`/graphic-designs/${designId}/`);
-          renderExistingGalleryImages(refreshed);
-          await loadGraphicDesigns();
-          loadDashboard();
-        } catch (err) {
-          showToast(err.message, true);
-        }
-      });
-    });
-  }
-
-  function openGraphicModal(design) {
-    document.getElementById('graphic-modal-title').textContent = design
-      ? 'Edit Graphic Design'
-      : 'Add Graphic Design';
-    document.getElementById('gfx-id').value = design ? design.id : '';
-    document.getElementById('gfx-title').value = design ? design.title : '';
-    document.getElementById('gfx-category').value = design ? design.category : 'Poster Design';
-    document.getElementById('gfx-description').value = design ? design.description || '' : '';
-    document.getElementById('gfx-order').value = design ? design.display_order : state.graphicDesigns.length + 1;
-    document.getElementById('gfx-published').checked = design ? Boolean(design.is_published) : true;
-    document.getElementById('gfx-cover-file').value = '';
-    document.getElementById('gfx-gallery-files').value = '';
-    document.getElementById('gfx-new-gallery-previews').innerHTML = '';
-
-    const coverPreview = document.getElementById('gfx-cover-preview');
-    if (design && design.cover_image) {
-      coverPreview.innerHTML = `<img src="${escapeHtml(design.cover_image)}" alt="Current cover">`;
-      coverPreview.classList.remove('hidden');
-    } else {
-      coverPreview.innerHTML = '';
-      coverPreview.classList.add('hidden');
-    }
-
-    renderExistingGalleryImages(design);
-    openModal('graphic-modal');
-  }
-
-  document.getElementById('gfx-cover-file').addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    const preview = document.getElementById('gfx-cover-preview');
-    if (!file) return;
-    preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="Cover preview">`;
-    preview.classList.remove('hidden');
-  });
-
-  document.getElementById('gfx-gallery-files').addEventListener('change', (e) => {
-    const files = Array.from(e.target.files || []);
-    const box = document.getElementById('gfx-new-gallery-previews');
-    box.innerHTML = files
-      .map(
-        (file) => `
-      <div class="gallery-thumb-box">
-        <img src="${URL.createObjectURL(file)}" alt="${escapeHtml(file.name)}">
-      </div>`
-      )
-      .join('');
-  });
-
-  document.getElementById('graphic-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const submitBtn = document.getElementById('gfx-submit-btn');
-    submitBtn.disabled = true;
-
-    const id = document.getElementById('gfx-id').value;
+  async function handleBulkPosterUpload(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
     const formData = new FormData();
-    formData.append('title', document.getElementById('gfx-title').value.trim());
-    formData.append('category', document.getElementById('gfx-category').value.trim() || 'Poster Design');
-    formData.append('description', document.getElementById('gfx-description').value.trim());
-    formData.append('display_order', document.getElementById('gfx-order').value || '0');
-    formData.append('is_published', document.getElementById('gfx-published').checked ? 'true' : 'false');
-
-    const coverFile = document.getElementById('gfx-cover-file').files[0];
-    if (coverFile) {
-      formData.append('cover_image_file', coverFile);
-    }
-
-    const galleryFiles = Array.from(document.getElementById('gfx-gallery-files').files || []);
-    galleryFiles.forEach((f) => formData.append('gallery_images', f));
+    files.forEach((f) => formData.append('images', f));
+    formData.append('is_published', 'true');
 
     try {
-      if (id) {
-        await apiFetch(`/graphic-designs/${id}/`, { method: 'PUT', body: formData });
-        showToast('Graphic design updated successfully.');
-      } else {
-        await apiFetch('/graphic-designs/', { method: 'POST', body: formData });
-        showToast('Graphic design uploaded & saved.');
-      }
-      closeModal('graphic-modal');
+      showToast(`Uploading ${files.length} poster(s)...`);
+      const res = await apiFetch('/graphic-designs/bulk-upload/', {
+        method: 'POST',
+        body: formData,
+      });
+      showToast(`Uploaded ${res.count || files.length} poster(s) to the gallery.`);
       await loadGraphicDesigns();
       loadDashboard();
     } catch (err) {
       showToast(err.message, true);
-    } finally {
-      submitBtn.disabled = false;
     }
-  });
+  }
+
+  document.getElementById('graphic-status-filter').addEventListener('change', renderGraphicDesigns);
+  const bulkInput = document.getElementById('graphic-bulk-upload-input');
+  if (bulkInput) {
+    bulkInput.addEventListener('change', async (e) => {
+      await handleBulkPosterUpload(e.target.files);
+      e.target.value = '';
+    });
+  }
+  const dropInput = document.getElementById('graphic-dropzone-input');
+  if (dropInput) {
+    dropInput.addEventListener('change', async (e) => {
+      await handleBulkPosterUpload(e.target.files);
+      e.target.value = '';
+    });
+  }
 
   async function toggleGraphicPublish(id) {
     const design = state.graphicDesigns.find((x) => x.id === id);
@@ -871,7 +817,7 @@
         method: 'PATCH',
         body: JSON.stringify({ is_published: !design.is_published }),
       });
-      showToast(design.is_published ? 'Design unpublished.' : 'Design published to live portfolio.');
+      showToast(design.is_published ? 'Poster hidden from gallery.' : 'Poster visible on portfolio.');
       await loadGraphicDesigns();
       loadDashboard();
     } catch (err) {
@@ -893,7 +839,7 @@
         method: 'POST',
         body: JSON.stringify({ order: orderPayload }),
       });
-      showToast('Graphic design order updated.');
+      showToast('Gallery display order updated.');
       await loadGraphicDesigns();
     } catch (err) {
       showToast(err.message, true);
@@ -903,10 +849,10 @@
   async function deleteGraphicDesign(id) {
     const design = state.graphicDesigns.find((x) => x.id === id);
     if (!design) return;
-    if (!window.confirm(`Delete graphic design "${design.title}" and all its uploaded gallery images?`)) return;
+    if (!window.confirm('Delete this poster from the Graphic Design gallery?')) return;
     try {
       await apiFetch(`/graphic-designs/${id}/`, { method: 'DELETE' });
-      showToast('Graphic design deleted.');
+      showToast('Poster deleted from gallery.');
       await loadGraphicDesigns();
       loadDashboard();
     } catch (err) {

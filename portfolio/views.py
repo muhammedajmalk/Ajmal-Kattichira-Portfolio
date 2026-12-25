@@ -3,9 +3,10 @@ from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.html import escape as html_escape
 from PIL import Image
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -18,6 +19,7 @@ from .models import (
     ActivityLog,
     Admin,
     AdminSession,
+    ContactInquiry,
     GraphicDesign,
     GraphicDesignImage,
     SiteSettings,
@@ -26,6 +28,7 @@ from .models import (
 from .serializers import (
     ActivityLogSerializer,
     AdminSerializer,
+    ContactInquirySerializer,
     GraphicDesignImageSerializer,
     GraphicDesignSerializer,
     SiteSettingsSerializer,
@@ -93,8 +96,54 @@ def serve_file_from_base(relative_path: str):
     return FileResponse(open(target, 'rb'), content_type=content_type or 'application/octet-stream')
 
 
+def _serve_html_with_google_tags(relative_path: str):
+    base = Path(settings.BASE_DIR).resolve()
+    target = (base / relative_path).resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        raise Http404('Invalid path')
+    if not target.is_file():
+        raise Http404('File not found')
+
+    html = target.read_text(encoding='utf-8')
+    snippets = []
+    gsc = getattr(settings, 'GOOGLE_SITE_VERIFICATION', '').strip()
+    if gsc and 'google-site-verification' not in html:
+        snippets.append(f'  <meta name="google-site-verification" content="{html_escape(gsc)}">')
+
+    ga4 = getattr(settings, 'GA4_MEASUREMENT_ID', '').strip()
+    if ga4 and 'googletagmanager.com/gtag/js' not in html:
+        safe_ga4 = html_escape(ga4)
+        snippets.append(
+            f'  <script async src="https://www.googletagmanager.com/gtag/js?id={safe_ga4}"></script>\n'
+            f'  <script>window.dataLayer=window.dataLayer||[];function gtag(){{dataLayer.push(arguments);}}'
+            f'gtag("js",new Date());gtag("config","{safe_ga4}");</script>'
+        )
+
+    if snippets and '</head>' in html:
+        html = html.replace('</head>', '\n'.join(snippets) + '\n</head>', 1)
+
+    return HttpResponse(html, content_type='text/html; charset=utf-8')
+
+
 def portfolio_home_view(request):
-    return serve_file_from_base('index.html')
+    return _serve_html_with_google_tags('index.html')
+
+
+ALLOWED_SERVICE_SLUGS = {
+    'website-development',
+    'graphic-design',
+    'social-media-design',
+    'ecommerce-development',
+}
+
+
+def service_page_view(request, slug: str):
+    clean = (slug or '').strip('/').lower()
+    if clean not in ALLOWED_SERVICE_SLUGS:
+        raise Http404('Service page not found')
+    return _serve_html_with_google_tags(f'services/{clean}/index.html')
 
 
 def admin_panel_view(request, subpath=''):
@@ -503,6 +552,10 @@ class GraphicDesignListCreateView(APIView):
         cover_file = request.FILES.get('cover_image_file') or request.FILES.get('cover_image')
         if cover_file:
             data['cover_image'] = save_uploaded_image(cover_file, 'graphic_covers')
+            if not str(data.get('title', '')).strip():
+                data['title'] = Path(cover_file.name).stem[:120] or 'Poster'
+        elif not str(data.get('title', '')).strip():
+            data['title'] = 'Poster'
 
         if 'is_published' in data:
             data['is_published'] = parse_bool_field(data.get('is_published'), True)
@@ -665,6 +718,51 @@ class GraphicDesignGalleryDeleteView(APIView):
             delete_uploaded_image(path)
         log_activity(request.user, 'deleted', 'media', design.title, 'Removed gallery image')
         return Response({'message': 'Gallery image deleted.'})
+
+
+class GraphicDesignBulkUploadView(APIView):
+    """Upload multiple graphic design poster images directly without requiring text/descriptions."""
+
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request):
+        files = (
+            request.FILES.getlist('images')
+            + request.FILES.getlist('posters')
+            + request.FILES.getlist('files')
+            + request.FILES.getlist('gallery_images')
+        )
+        if not files:
+            raise ValidationError({'images': 'Please select at least one poster image to upload.'})
+
+        is_published = parse_bool_field(request.data.get('is_published'), True)
+        max_order = GraphicDesign.objects.order_by('-display_order').values_list('display_order', flat=True).first() or 0
+        created = []
+
+        for idx, img_file in enumerate(files, start=1):
+            saved_url = save_uploaded_image(img_file, 'graphic_gallery')
+            stem = Path(img_file.name or 'poster').stem.replace('-', ' ').replace('_', ' ').strip()
+            design = GraphicDesign.objects.create(
+                title=(stem[:120] or f'Poster {max_order + idx}'),
+                description='',
+                category='Poster Design',
+                cover_image=saved_url,
+                is_published=is_published,
+                display_order=max_order + idx,
+            )
+            created.append(design)
+
+        log_activity(
+            request.user,
+            'uploaded',
+            'graphic_design',
+            f'{len(created)} poster(s)',
+            'Uploaded to image-only Graphic Design gallery',
+        )
+        return Response(
+            {'designs': GraphicDesignSerializer(created, many=True).data, 'count': len(created)},
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class GraphicDesignReorderView(APIView):
@@ -845,3 +943,64 @@ class SiteSettingsView(APIView):
 
     def patch(self, request):
         return self.put(request)
+
+
+# =============================================================================
+# SIMPLIFIED 3-FIELD CONTACT INQUIRIES API (Full Name, Subject, Contact Number)
+# =============================================================================
+
+class ContactInquiryCreateView(APIView):
+    """Public endpoint storing 3-field Contact form submissions securely in DB."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = ContactInquirySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        inquiry = serializer.save()
+        log_activity(
+            None,
+            'received',
+            'inquiry',
+            inquiry.subject,
+            f'From {inquiry.full_name} ({inquiry.contact_number})',
+        )
+        return Response(
+            {
+                'message': 'Thank you! Your inquiry has been saved. Ajmal will reach out shortly.',
+                'inquiry': ContactInquirySerializer(inquiry).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminContactInquiryListView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def get(self, request):
+        qs = ContactInquiry.objects.all()
+        return Response(
+            {
+                'inquiries': ContactInquirySerializer(qs, many=True).data,
+                'count': qs.count(),
+                'unread_count': qs.filter(is_read=False).count(),
+            }
+        )
+
+
+class AdminContactInquiryDetailView(APIView):
+    permission_classes = [IsPortfolioAdmin]
+
+    def patch(self, request, pk: int):
+        inquiry = get_object_or_404(ContactInquiry, pk=pk)
+        if 'is_read' in request.data:
+            inquiry.is_read = parse_bool_field(request.data.get('is_read'), True)
+            inquiry.save(update_fields=['is_read'])
+        return Response(ContactInquirySerializer(inquiry).data)
+
+    def delete(self, request, pk: int):
+        inquiry = get_object_or_404(ContactInquiry, pk=pk)
+        subj = inquiry.subject
+        inquiry.delete()
+        log_activity(request.user, 'deleted', 'inquiry', subj, 'Deleted contact inquiry')
+        return Response({'message': 'Inquiry deleted.'}, status=status.HTTP_200_OK)
