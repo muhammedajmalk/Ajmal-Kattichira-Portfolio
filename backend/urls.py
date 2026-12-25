@@ -20,9 +20,9 @@ urlpatterns = [
     re_path(r'^media/(?P<filepath>.+)$', portfolio_views.media_file_view, name='media-serve'),
     re_path(r'^assets/(?P<filepath>.+)$', portfolio_views.portfolio_asset_view, name='assets-serve'),
 
-    # Root Portfolio Static Files (styles.css, main.js, favicon.ico, og-image.jpg, robots.txt, sitemap.xml, site.webmanifest)
+    # Root Portfolio Static Files (styles.css, main.js, favicon.ico, favicon.svg, og-image.jpg, robots.txt, sitemap.xml, site.webmanifest)
     re_path(
-        r'^(?P<filename>styles\.css|main\.js|favicon\.ico|og-image\.jpg|robots\.txt|sitemap\.xml|site\.webmanifest)$',
+        r'^(?P<filename>styles\.css|main\.js|favicon\.ico|favicon\.svg|og-image\.jpg|robots\.txt|sitemap\.xml|site\.webmanifest)$',
         portfolio_views.root_static_file_view,
         name='root-static-file',
     ),

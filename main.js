@@ -284,36 +284,27 @@ document.addEventListener('DOMContentLoaded', () => {
         : '';
 
       const thumbHtml = p.thumbnail
-        ? `<img src="${escapeHtml(p.thumbnail)}" alt="${escapeHtml(p.title)} live website preview" ${idx > 0 ? 'loading="lazy"' : ''} decoding="async" class="project-img">`
+        ? `<img src="${escapeHtml(p.thumbnail)}" alt="${escapeHtml(p.title)} live website displayed on Apple iMac monitor" ${idx > 0 ? 'loading="lazy"' : ''} decoding="async" class="project-img">`
         : `<div class="portfolio-empty-state" style="border:none;border-radius:0;"><i class="fa-solid fa-globe" style="font-size:2.5rem;color:var(--forest);"></i></div>`;
-
-      let hostLabel = 'live-preview';
-      if (p.live_url) {
-        try {
-          hostLabel = new URL(p.live_url).hostname.replace(/^www\./, '');
-        } catch {
-          hostLabel = p.live_url.replace(/^https?:\/\//, '').split('/')[0];
-        }
-      }
 
       return `
         <div class="project-card featured-project-card" data-category="website" data-project-id="${p.id}">
           <div class="project-img-wrapper device-stage">
-            <div class="browser-mockup">
-              <div class="browser-chrome" aria-hidden="true">
-                <div class="browser-dots">
-                  <span class="dot-red"></span>
-                  <span class="dot-amber"></span>
-                  <span class="dot-green"></span>
+            <div class="imac-mockup">
+              <div class="imac-body">
+                <div class="imac-bezel">
+                  <div class="imac-camera" aria-hidden="true"></div>
+                  <div class="imac-screen">
+                    ${thumbHtml}
+                  </div>
                 </div>
-                <div class="browser-url-bar">
-                  <i class="fa-solid fa-lock"></i>
-                  <span>${escapeHtml(hostLabel)}</span>
+                <div class="imac-chin" aria-hidden="true">
+                  <span class="imac-emblem"></span>
                 </div>
               </div>
-              <div class="browser-screen">
-                ${thumbHtml}
-              </div>
+              <div class="imac-stand-neck" aria-hidden="true"></div>
+              <div class="imac-stand-base" aria-hidden="true"></div>
+              <div class="imac-floor-shadow" aria-hidden="true"></div>
             </div>
             <div class="project-overlay">
               <button type="button" class="icon-btn toggle-overview-trigger" aria-label="Toggle Project Overview"><i class="fa-solid fa-eye"></i></button>

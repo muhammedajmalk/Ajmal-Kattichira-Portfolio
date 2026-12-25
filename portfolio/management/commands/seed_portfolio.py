@@ -62,7 +62,7 @@ class Command(BaseCommand):
                     'official portfolio, highlighting Graphic Design and Web Development services.'
                 ),
                 category='Branding & Poster Design',
-                cover_image='/og-image.jpg',
+                cover_image='/assets/og-image.jpg',
                 is_published=True,
                 display_order=1,
             )

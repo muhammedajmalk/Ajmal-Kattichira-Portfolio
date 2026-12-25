@@ -603,7 +603,7 @@ h1, h2, h3, h4 {
   font-size: clamp(1.18rem, 2vw, 1.58rem);
   color: var(--text-on-dark-muted);
   font-weight: 500;
-  margin-bottom: 1.5rem;
+  margin-bottom: 2.35rem;
   min-height: 2.3rem;
   display: flex;
   align-items: center;
@@ -1187,15 +1187,15 @@ h1, h2, h3, h4 {
   box-shadow: 10px 10px 0 var(--pine);
 }
 
-/* Apple-Style macOS Browser Device Mockup Stage */
+/* Compact Apple iMac Desktop Monitor Mockup Stage */
 .project-img-wrapper.device-stage {
   position: relative;
   width: 100%;
-  min-height: 380px;
-  padding: 2rem 2rem 1.75rem 2rem;
+  min-height: 365px;
+  padding: 2.15rem 2.25rem 1.85rem 2.25rem;
   background:
-    radial-gradient(420px circle at 20% 18%, rgba(165, 201, 74, 0.22), transparent 62%),
-    radial-gradient(380px circle at 85% 88%, rgba(250, 244, 223, 0.16), transparent 60%),
+    radial-gradient(400px circle at 24% 20%, rgba(165, 201, 74, 0.22), transparent 62%),
+    radial-gradient(360px circle at 82% 84%, rgba(250, 244, 223, 0.16), transparent 60%),
     linear-gradient(145deg, var(--forest) 0%, var(--forest-deep) 100%);
   overflow: hidden;
   border-right: 2px solid var(--pine);
@@ -1205,85 +1205,107 @@ h1, h2, h3, h4 {
   perspective: 1100px;
 }
 
-.browser-mockup {
+.imac-mockup {
   width: 100%;
-  background-color: #FFFFFF;
+  max-width: 430px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  transform: rotateY(-3deg) rotateX(1.5deg);
+  transform-style: preserve-3d;
+  transition: transform 0.65s var(--ease-studio);
+}
+
+.project-card:hover .imac-mockup {
+  transform: rotateY(0deg) rotateX(0deg) translateY(-6px) scale(1.02);
+}
+
+.imac-body {
+  width: 100%;
   border-radius: 14px;
   overflow: hidden;
-  border: 1.5px solid rgba(9, 39, 20, 0.28);
+  border: 1.5px solid rgba(9, 39, 20, 0.45);
   box-shadow:
-    0 24px 50px rgba(9, 39, 20, 0.42),
-    0 6px 16px rgba(9, 39, 20, 0.22),
-    0 0 0 1px rgba(250, 244, 223, 0.28);
-  transform: rotateY(-3deg) rotateX(2deg);
-  transform-style: preserve-3d;
-  transition: transform 0.65s var(--ease-studio), box-shadow 0.65s var(--ease-studio);
+    0 24px 48px rgba(9, 39, 20, 0.44),
+    0 6px 16px rgba(9, 39, 20, 0.24),
+    0 0 0 1px rgba(250, 244, 223, 0.24);
+  background-color: #122118;
+  transition: box-shadow 0.65s var(--ease-studio);
 }
 
-.project-card:hover .browser-mockup {
-  transform: rotateY(0deg) rotateX(0deg) translateY(-5px) scale(1.018);
+.project-card:hover .imac-body {
   box-shadow:
-    0 32px 64px rgba(9, 39, 20, 0.5),
-    0 10px 24px rgba(9, 39, 20, 0.28),
-    0 0 0 2px rgba(165, 201, 74, 0.48);
+    0 30px 60px rgba(9, 39, 20, 0.52),
+    0 10px 22px rgba(9, 39, 20, 0.3),
+    0 0 0 2px rgba(165, 201, 74, 0.5);
 }
 
-.browser-chrome {
+.imac-bezel {
+  padding: 10px 10px 8px 10px;
+  background: linear-gradient(180deg, #102418 0%, #091A10 100%);
+  position: relative;
+}
+
+.imac-camera {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: rgba(165, 201, 74, 0.55);
+  margin: 0 auto 5px auto;
+}
+
+.imac-screen {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  overflow: hidden;
+  background-color: #FFFFFF;
+}
+
+.imac-chin {
+  height: 26px;
+  background: linear-gradient(180deg, #FAF4DF 0%, #EAE1C4 100%);
+  border-top: 1px solid rgba(9, 39, 20, 0.14);
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  padding: 0.62rem 0.95rem;
-  background-color: var(--cream-light);
-  border-bottom: 1px solid rgba(9, 39, 20, 0.12);
-}
-
-.browser-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.36rem;
-  flex-shrink: 0;
-}
-
-.browser-dots span {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
-}
-
-.dot-red { background-color: #FF5F56; }
-.dot-amber { background-color: #FFBD2E; }
-.dot-green { background-color: #27C93F; }
-
-.browser-url-bar {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  gap: 0.38rem;
-  padding: 0.22rem 0.7rem;
-  background-color: var(--cream);
-  border: 1px solid rgba(9, 39, 20, 0.12);
-  border-radius: 7px;
-  font-family: var(--font-code);
-  font-size: 0.7rem;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.browser-url-bar i {
-  font-size: 0.62rem;
-  color: var(--forest);
+.imac-emblem {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--forest);
+  opacity: 0.65;
 }
 
-.browser-screen {
-  width: 100%;
-  aspect-ratio: 16 / 9.2;
-  background-color: #FFFFFF;
-  overflow: hidden;
+.imac-stand-neck {
+  width: 68px;
+  height: 36px;
+  background: linear-gradient(180deg, #C7BFA4 0%, #FAF4DF 48%, #D8D0B5 100%);
+  clip-path: polygon(14% 0%, 86% 0%, 100% 100%, 0% 100%);
+  border-left: 1px solid rgba(9, 39, 20, 0.16);
+  border-right: 1px solid rgba(9, 39, 20, 0.16);
+  box-shadow: inset 0 6px 8px rgba(9, 39, 20, 0.22);
+}
+
+.imac-stand-base {
+  width: 124px;
+  height: 7px;
+  background: linear-gradient(180deg, #FAF4DF 0%, #D2C9AD 100%);
+  border-radius: 0 0 8px 8px;
+  border: 1px solid rgba(9, 39, 20, 0.26);
+  border-top: none;
+  box-shadow: 0 4px 10px rgba(9, 39, 20, 0.35);
+}
+
+.imac-floor-shadow {
+  width: 190px;
+  height: 12px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(9, 39, 20, 0.5) 0%, transparent 72%);
 }
 
 .project-img {
@@ -1517,18 +1539,20 @@ h1, h2, h3, h4 {
   margin-top: 0.75rem;
 }
 
-/* Pure Image-Only Graphic Design Poster Gallery (Zero Text/Buttons) */
+/* Pure Image-Only Graphic Design Poster Gallery — Preserves Original Aspect Ratio & Dimensions */
 .graphic-designs-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
-  gap: 1.45rem;
-  align-items: start;
+  column-count: 3;
+  column-gap: 1.5rem;
 }
 
 .poster-tile {
   display: block;
   width: 100%;
+  margin: 0 0 1.5rem 0;
   padding: 0;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  page-break-inside: avoid;
   border: 2px solid var(--pine);
   border-radius: 18px;
   overflow: hidden;
@@ -1549,16 +1573,18 @@ h1, h2, h3, h4 {
   outline-offset: 3px;
 }
 
+.graphic-designs-grid img,
 .poster-tile-img {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
   display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  max-width: 100%;
   transition: transform 0.65s var(--ease-studio);
 }
 
 .poster-tile:hover .poster-tile-img {
-  transform: scale(1.05);
+  transform: scale(1.035);
 }
 
 .lightbox-dialog.lightbox-image-only {
@@ -1597,6 +1623,7 @@ h1, h2, h3, h4 {
 .portfolio-loading-state,
 .portfolio-empty-state {
   grid-column: 1 / -1;
+  column-span: all;
   text-align: center;
   padding: 3.5rem 1.5rem;
   background-color: var(--cream-light);
@@ -2398,6 +2425,20 @@ h1, h2, h3, h4 {
 /* ==========================================================================
    RESPONSIVE MEDIA QUERIES
    ========================================================================== */
+@media (max-height: 740px) and (min-width: 993px) {
+  .hero {
+    padding: calc(var(--nav-height) + 2.5rem) 0 3.5rem 0;
+  }
+  .avatar-wrapper {
+    width: 340px;
+    height: 375px;
+  }
+  .card-dj {
+    bottom: 24px;
+    right: -18px;
+  }
+}
+
 @media (max-width: 1100px) {
   .nav-menu {
     gap: 1.25rem;
@@ -2464,12 +2505,16 @@ h1, h2, h3, h4 {
   }
   .project-img-wrapper.device-stage {
     min-height: 0;
-    padding: 1.35rem;
+    padding: 1.5rem 1.25rem;
     border-right: none;
     border-bottom: 2px solid var(--pine);
   }
-  .browser-mockup {
+  .imac-mockup {
     transform: none;
+    max-width: 390px;
+  }
+  .graphic-designs-grid {
+    column-count: 2;
   }
 }
 
@@ -2603,6 +2648,9 @@ h1, h2, h3, h4 {
   }
   .project-content {
     padding: 1.35rem;
+  }
+  .graphic-designs-grid {
+    column-count: 1;
   }
   .project-actions {
     flex-direction: column;

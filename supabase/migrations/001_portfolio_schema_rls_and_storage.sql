@@ -218,7 +218,7 @@ SELECT
   'Creative Portfolio Brand Banner',
   'Custom dark-blue and gold typographic brand banner crafted for Ajmal Kattichira''s official portfolio, highlighting Graphic Design and Web Development services.',
   'Branding & Poster Design',
-  '/og-image.jpg',
+  '/assets/og-image.jpg',
   true,
   1
 WHERE NOT EXISTS (

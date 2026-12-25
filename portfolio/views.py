@@ -93,6 +93,8 @@ def serve_file_from_base(relative_path: str):
         content_type = 'application/manifest+json; charset=utf-8'
     elif target.suffix == '.ico':
         content_type = 'image/vnd.microsoft.icon'
+    elif target.suffix == '.svg':
+        content_type = 'image/svg+xml'
     return FileResponse(open(target, 'rb'), content_type=content_type or 'application/octet-stream')
 
 
@@ -161,6 +163,7 @@ def root_static_file_view(request, filename: str):
         'styles.css',
         'main.js',
         'favicon.ico',
+        'favicon.svg',
         'og-image.jpg',
         'robots.txt',
         'sitemap.xml',
