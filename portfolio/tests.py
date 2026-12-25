@@ -424,3 +424,133 @@ class PortfolioBackendAPITests(TestCase):
             html = resp.content.decode('utf-8')
             self.assertIn('content="test-gsc-token-xyz"', html)
             self.assertIn('gtag/js?id=G-TEST123456', html)
+
+    def test_direct_vercel_blob_upload_auth_registration_and_avif_support(self):
+        import json
+        from unittest.mock import patch
+
+        # 1. Bundled @vercel/blob/client SDK is served from /admin-assets/
+        sdk_res = self.public_client.get('/admin-assets/vercel-blob-client.js')
+        self.assertEqual(sdk_res.status_code, 200)
+
+        # 2. Unauthenticated requests to upload auth & blob registration are rejected (401)
+        self.assertEqual(self.public_client.post('/api/admin/blob-upload-auth/', {}, format='json').status_code, 401)
+        self.assertEqual(
+            self.public_client.post(
+                '/api/graphic-designs/register-blob/',
+                {'url': 'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/a.png'},
+                format='json',
+            ).status_code,
+            401,
+        )
+
+        self.login_admin()
+
+        # 3. Local dev (without IS_VERCEL) returns local_direct mode without exposing any Blob token
+        local_auth = self.client.post('/api/admin/blob-upload-auth/', {'folder': 'graphic_gallery'}, format='json')
+        self.assertEqual(local_auth.status_code, 200)
+        self.assertEqual(local_auth.json()['mode'], 'local_direct')
+        self.assertIn('image/avif', local_auth.json()['allowed_mime_types'])
+
+        # 4. Vercel production returns vercel_blob mode + HMAC grant token (never BLOB_READ_WRITE_TOKEN)
+        fake_rw_token = 'vercel_blob_rw_secret_never_leak_999'
+        with override_settings(
+            IS_VERCEL=True,
+            BLOB_READ_WRITE_TOKEN=fake_rw_token,
+            MAX_BLOB_UPLOAD_MB=50,
+            MAX_BLOB_UPLOAD_BYTES=50 * 1024 * 1024,
+        ):
+            blob_auth = self.client.post('/api/admin/blob-upload-auth/', {'folder': 'graphic_gallery'}, format='json')
+            self.assertEqual(blob_auth.status_code, 200)
+            payload = blob_auth.json()
+            self.assertEqual(payload['mode'], 'vercel_blob')
+            self.assertEqual(payload['handle_upload_url'], '/api/blob-upload')
+            self.assertTrue(payload['grant_token'])
+            self.assertNotIn(fake_rw_token, json.dumps(payload))
+
+        # 5. Registering untrusted, path-traversed, wrong-folder, or oversized URLs fails (400)
+        bad_urls = [
+            'https://evil.example.com/uploads/graphic_designs/gallery/poster.png',
+            'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/../evil.png',
+            'https://abc123.public.blob.vercel-storage.com/uploads/website_projects/wrong-folder.png',
+            'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/script.svg',
+        ]
+        for bad_url in bad_urls:
+            bad = self.client.post('/api/graphic-designs/register-blob/', {'url': bad_url}, format='json')
+            self.assertEqual(bad.status_code, 400, f'Expected 400 for {bad_url}')
+
+        oversized = self.client.post(
+            '/api/graphic-designs/register-blob/',
+            {
+                'url': 'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/huge.png',
+                'size_bytes': 60 * 1024 * 1024,
+            },
+            format='json',
+        )
+        self.assertEqual(oversized.status_code, 400)
+
+        # 6. Valid small + large (18 MB) Blob URLs register into DB & appear on public frontend API
+        blob_url_large = 'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/large-poster-x1y2.avif'
+        reg = self.client.post(
+            '/api/graphic-designs/register-blob/',
+            {
+                'url': blob_url_large,
+                'pathname': 'uploads/graphic_designs/gallery/large-poster-x1y2.avif',
+                'title': 'Large Print Poster',
+                'size_bytes': 18 * 1024 * 1024,
+                'width': 3508,
+                'height': 4961,
+                'is_published': True,
+            },
+            format='json',
+        )
+        self.assertEqual(reg.status_code, 201)
+        created_id = reg.json()['design']['id']
+        self.assertEqual(reg.json()['design']['cover_image'], blob_url_large)
+
+        pub = self.public_client.get('/api/graphic-designs/').json()
+        self.assertEqual(pub['count'], 1)
+        self.assertEqual(pub['designs'][0]['cover_image'], blob_url_large)
+
+        # 7. Deleting the poster removes the DB record and calls Vercel Blob delete API
+        class FakeDelResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        deleted_urls = []
+
+        def fake_blob_delete(req, timeout=15):
+            deleted_urls.append(json.loads(req.data.decode('utf-8')))
+            return FakeDelResp()
+
+        with override_settings(BLOB_READ_WRITE_TOKEN=fake_rw_token), patch(
+            'portfolio.validators.urllib.request.urlopen', side_effect=fake_blob_delete
+        ):
+            del_res = self.client.delete(f'/api/graphic-designs/{created_id}/')
+            self.assertEqual(del_res.status_code, 200)
+            self.assertEqual(GraphicDesign.objects.count(), 0)
+            self.assertEqual(deleted_urls, [{'urls': [blob_url_large]}])
+
+        # 8. AVIF ISO-BMFF validation passes for valid AVIF header and rejects spoofed bytes
+        valid_avif = SimpleUploadedFile(
+            'poster.avif',
+            b'\x00\x00\x00\x1cftypavif\x00\x00\x00\x00avifmif1miaf',
+            content_type='image/avif',
+        )
+        ok_avif = self.client.post(
+            '/api/graphic-designs/bulk-upload/',
+            {'images': [valid_avif]},
+            format='multipart',
+        )
+        self.assertEqual(ok_avif.status_code, 201)
+
+        bad_avif = SimpleUploadedFile('fake.avif', b'not an avif file at all', content_type='image/avif')
+        fail_avif = self.client.post(
+            '/api/graphic-designs/bulk-upload/',
+            {'images': [bad_avif]},
+            format='multipart',
+        )
+        self.assertEqual(fail_avif.status_code, 400)

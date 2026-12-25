@@ -13,7 +13,22 @@
     graphicDesigns: [],
     mediaItems: [],
     settings: null,
+    uploadConfig: null,
+    posterQueue: [],
+    isUploadingPosters: false,
   };
+
+  const ALLOWED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
+  const ALLOWED_IMAGE_MIMES = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.avif': 'image/avif',
+  };
+  const MULTIPART_THRESHOLD_BYTES = 4 * 1024 * 1024;
+  const DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+  let queueSeq = 0;
 
   const PAGE_META = {
     dashboard: {
@@ -139,12 +154,182 @@
     if (!res.ok) {
       const firstErr =
         data.detail ||
+        data.error ||
         data.message ||
         (typeof data === 'object' ? Object.values(data).flat().join(' ') : '') ||
         `Request failed (${res.status})`;
       throw new Error(firstErr);
     }
     return data;
+  }
+
+  // =========================================================================
+  // DIRECT VERCEL BLOB CLIENT UPLOAD HELPERS (Bypasses 4.5 MB Serverless Limit)
+  // =========================================================================
+  function getFileExtension(filename) {
+    const clean = String(filename || '').trim();
+    const idx = clean.lastIndexOf('.');
+    return idx >= 0 ? clean.slice(idx).toLowerCase() : '';
+  }
+
+  function resolveImageMime(file) {
+    const ext = getFileExtension(file?.name);
+    if (file?.type && Object.values(ALLOWED_IMAGE_MIMES).includes(file.type.toLowerCase())) {
+      return file.type.toLowerCase();
+    }
+    return ALLOWED_IMAGE_MIMES[ext] || '';
+  }
+
+  function sanitizeBlobStem(filename) {
+    const clean = String(filename || 'poster');
+    const idx = clean.lastIndexOf('.');
+    const base = idx >= 0 ? clean.slice(0, idx) : clean;
+    const stem = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return (stem || 'poster').slice(0, 50);
+  }
+
+  function readImageDimensions(objectUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve({ width: img.naturalWidth || null, height: img.naturalHeight || null });
+      img.onerror = () => resolve({ width: null, height: null });
+      img.src = objectUrl;
+    });
+  }
+
+  async function fetchUploadAuthConfig(folder = 'graphic_gallery') {
+    const auth = await apiFetch('/admin/blob-upload-auth/', {
+      method: 'POST',
+      body: JSON.stringify({ folder }),
+    });
+    state.uploadConfig = auth;
+    return auth;
+  }
+
+  function validateClientImageFile(file, maxBytes) {
+    if (!file) return 'No file selected.';
+    const ext = getFileExtension(file.name);
+    if (!ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {
+      return `Unsupported format "${ext || 'unknown'}". Allowed: JPG, JPEG, PNG, WebP, AVIF.`;
+    }
+    const mime = resolveImageMime(file);
+    if (!mime) {
+      return 'Unrecognized image MIME type. Allowed: JPG, JPEG, PNG, WebP, AVIF.';
+    }
+    if (file.size <= 0) {
+      return 'File is empty (0 bytes).';
+    }
+    const limit = maxBytes || state.uploadConfig?.max_file_size_bytes || DEFAULT_MAX_UPLOAD_BYTES;
+    if (file.size > limit) {
+      const limitMb = Math.round((limit / (1024 * 1024)) * 10) / 10;
+      return `File (${formatBytes(file.size)}) exceeds the ${limitMb} MB upload limit.`;
+    }
+    return null;
+  }
+
+  function xhrUploadFormData(endpoint, formData, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API}${endpoint}`, true);
+      xhr.withCredentials = true;
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && typeof onProgress === 'function') {
+          const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+          onProgress(pct);
+        }
+      };
+
+      xhr.onload = () => {
+        let data = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          data = {};
+        }
+        if (xhr.status === 401) {
+          showLoginView();
+          reject(new Error('Your session expired. Please sign in again.'));
+          return;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          if (typeof onProgress === 'function') onProgress(100);
+          resolve(data);
+          return;
+        }
+        const msg =
+          data.detail ||
+          data.error ||
+          data.message ||
+          (typeof data === 'object' ? Object.values(data).flat().join(' ') : '') ||
+          `Upload failed (HTTP ${xhr.status})`;
+        reject(new Error(msg));
+      };
+
+      xhr.onerror = () => reject(new Error('Network error while uploading image. Please retry.'));
+      xhr.onabort = () => reject(new Error('Upload was cancelled.'));
+      xhr.send(formData);
+    });
+  }
+
+  /**
+   * Uploads a single file directly to Vercel Blob via `@vercel/blob/client` `upload()`
+   * when Vercel Blob is active. Returns { mode: 'vercel_blob', blob, auth, ... }.
+   */
+  async function uploadFileToVercelBlob(file, { folder, width = null, height = null, onProgress }) {
+    const auth = await fetchUploadAuthConfig(folder);
+    const validationErr = validateClientImageFile(file, auth.max_file_size_bytes);
+    if (validationErr) {
+      throw new Error(validationErr);
+    }
+
+    if (auth.mode !== 'vercel_blob') {
+      return { mode: 'local_direct', auth };
+    }
+
+    const blobSdk = window.VercelBlobClient;
+    if (!blobSdk || typeof blobSdk.upload !== 'function') {
+      throw new Error('Vercel Blob client SDK failed to load. Please refresh the page and retry.');
+    }
+
+    const folderPrefix = (auth.folders && auth.folders[folder]) || 'uploads/graphic_designs/gallery';
+    const ext = getFileExtension(file.name);
+    const mime = resolveImageMime(file);
+    const pathname = `${folderPrefix}/${sanitizeBlobStem(file.name)}${ext}`;
+
+    const blob = await blobSdk.upload(pathname, file, {
+      access: 'public',
+      handleUploadUrl: auth.handle_upload_url || '/api/blob-upload',
+      contentType: mime,
+      multipart: file.size > MULTIPART_THRESHOLD_BYTES,
+      headers: auth.grant_token ? { 'X-Admin-Upload-Grant': auth.grant_token } : undefined,
+      clientPayload: JSON.stringify({
+        folder,
+        fileSize: file.size,
+        contentType: mime,
+        originalName: file.name,
+        width,
+        height,
+      }),
+      onUploadProgress: (progressEvt) => {
+        if (typeof onProgress === 'function' && progressEvt) {
+          const pct = Number.isFinite(progressEvt.percentage)
+            ? Math.min(99, Math.round(progressEvt.percentage))
+            : 0;
+          onProgress(pct);
+        }
+      },
+    });
+
+    if (typeof onProgress === 'function') onProgress(100);
+    return {
+      mode: 'vercel_blob',
+      auth,
+      blob,
+      mime,
+      width,
+      height,
+    };
   }
 
   // View Switching
@@ -609,11 +794,22 @@
     formData.append('is_published', document.getElementById('web-published').checked ? 'true' : 'false');
 
     const thumbFile = document.getElementById('web-thumbnail-file').files[0];
-    if (thumbFile) {
-      formData.append('thumbnail_file', thumbFile);
-    }
 
     try {
+      if (thumbFile) {
+        const directRes = await uploadFileToVercelBlob(thumbFile, {
+          folder: 'website_projects',
+          onProgress: (pct) => {
+            submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading Thumbnail (${pct}%)...`;
+          },
+        });
+        if (directRes.mode === 'vercel_blob' && directRes.blob?.url) {
+          formData.append('thumbnail', directRes.blob.url);
+        } else {
+          formData.append('thumbnail_file', thumbFile);
+        }
+      }
+
       if (id) {
         await apiFetch(`/website-projects/${id}/`, { method: 'PUT', body: formData });
         showToast('Website project updated successfully.');
@@ -628,6 +824,7 @@
       showToast(err.message, true);
     } finally {
       submitBtn.disabled = false;
+      submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Website Project';
     }
   });
 
@@ -728,10 +925,10 @@
         const previewSrc = d.cover_image || (d.gallery_images && d.gallery_images[0] ? d.gallery_images[0].image_path : '');
         return `
       <div class="media-card" data-graphic-id="${d.id}">
-        <div class="item-thumb-wrap" style="height: 220px;">
+        <div class="poster-admin-thumb-wrap">
           ${
             previewSrc
-              ? `<img src="${escapeHtml(previewSrc)}" alt="Graphic design poster" class="item-thumb" loading="lazy">`
+              ? `<img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(d.title || 'Graphic design poster')}" class="poster-admin-thumb" loading="lazy">`
               : `<div class="thumb-placeholder"><i class="fa-solid fa-image"></i><span>No image</span></div>`
           }
           <span class="status-pill ${d.is_published ? 'status-published' : 'status-draft'}">
@@ -740,7 +937,8 @@
           <span class="order-pill">#${idx + 1}</span>
         </div>
         <div class="media-info">
-          <div class="media-actions" style="justify-content: space-between; margin-top: 0;">
+          <div class="media-name" title="${escapeHtml(d.title || 'Poster')}">${escapeHtml(d.title || 'Poster')}</div>
+          <div class="media-actions" style="justify-content: space-between; margin-top: 0.25rem;">
             <div class="action-group">
               <button type="button" class="btn btn-outline btn-xs js-gfx-order" data-id="${d.id}" data-dir="-1" title="Move Up" ${idx === 0 ? 'disabled' : ''}>
                 <i class="fa-solid fa-arrow-up"></i>
@@ -772,24 +970,344 @@
     );
   }
 
-  async function handleBulkPosterUpload(fileList) {
+  // --- Poster Upload Queue (Preview Before Upload, Direct Blob Progress & Retry) ---
+  function setPosterBanner(message, isError = false) {
+    const banner = document.getElementById('poster-upload-banner');
+    if (!banner) return;
+    if (!message) {
+      banner.textContent = '';
+      banner.classList.add('hidden');
+      banner.classList.remove('is-error');
+      return;
+    }
+    banner.textContent = message;
+    banner.classList.toggle('is-error', isError);
+    banner.classList.remove('hidden');
+  }
+
+  function updateOverallUploadProgress() {
+    const wrap = document.getElementById('poster-upload-overall');
+    const label = document.getElementById('poster-overall-label');
+    const pctEl = document.getElementById('poster-overall-percent');
+    const bar = document.getElementById('poster-overall-bar');
+    if (!wrap || !bar) return;
+
+    const uploadable = state.posterQueue.filter((item) => item.status !== 'invalid');
+    if (!uploadable.length || !state.isUploadingPosters) {
+      wrap.classList.add('hidden');
+      return;
+    }
+
+    const totalPct = Math.round(
+      uploadable.reduce((sum, item) => sum + (item.progress || 0), 0) / uploadable.length
+    );
+    const doneCount = uploadable.filter((item) => item.status === 'done').length;
+    wrap.classList.remove('hidden');
+    label.textContent = `Uploading posters (${doneCount}/${uploadable.length} completed)...`;
+    pctEl.textContent = `${totalPct}%`;
+    bar.style.width = `${totalPct}%`;
+  }
+
+  function renderPosterQueue() {
+    const panel = document.getElementById('poster-upload-queue-panel');
+    const grid = document.getElementById('poster-upload-queue-grid');
+    const summary = document.getElementById('poster-queue-summary');
+    const startBtn = document.getElementById('poster-upload-start-btn');
+    const retryAllBtn = document.getElementById('poster-upload-retry-all-btn');
+    const clearBtn = document.getElementById('poster-upload-clear-btn');
+    if (!panel || !grid) return;
+
+    if (!state.posterQueue.length) {
+      panel.classList.add('hidden');
+      setPosterBanner('');
+      updateOverallUploadProgress();
+      return;
+    }
+
+    panel.classList.remove('hidden');
+    const readyCount = state.posterQueue.filter((i) => i.status === 'ready').length;
+    const failedCount = state.posterQueue.filter((i) => i.status === 'failed').length;
+    const doneCount = state.posterQueue.filter((i) => i.status === 'done').length;
+    const invalidCount = state.posterQueue.filter((i) => i.status === 'invalid').length;
+    const totalSize = state.posterQueue.reduce((sum, i) => sum + (i.file?.size || 0), 0);
+
+    const parts = [`${state.posterQueue.length} file${state.posterQueue.length === 1 ? '' : 's'} (${formatBytes(totalSize)})`];
+    if (readyCount) parts.push(`${readyCount} ready`);
+    if (doneCount) parts.push(`${doneCount} uploaded`);
+    if (failedCount) parts.push(`${failedCount} failed`);
+    if (invalidCount) parts.push(`${invalidCount} invalid`);
+    summary.textContent = parts.join(' • ');
+
+    startBtn.disabled = state.isUploadingPosters || readyCount === 0;
+    startBtn.innerHTML = state.isUploadingPosters
+      ? '<i class="fa-solid fa-spinner fa-spin"></i> Uploading...'
+      : `<i class="fa-solid fa-cloud-arrow-up"></i> Upload ${readyCount || ''} Poster${readyCount === 1 ? '' : 's'}`;
+
+    retryAllBtn.classList.toggle('hidden', failedCount === 0);
+    retryAllBtn.disabled = state.isUploadingPosters;
+    clearBtn.disabled = state.isUploadingPosters;
+
+    const statusMeta = {
+      ready: { label: 'Ready', cls: '' },
+      uploading: { label: 'Uploading', cls: 'status-uploading' },
+      saving: { label: 'Saving...', cls: 'status-uploading' },
+      done: { label: 'Uploaded ✓', cls: 'status-done' },
+      failed: { label: 'Failed', cls: 'status-failed' },
+      invalid: { label: 'Invalid', cls: 'status-failed' },
+    };
+
+    grid.innerHTML = state.posterQueue
+      .map((item) => {
+        const st = statusMeta[item.status] || statusMeta.ready;
+        const badgeText = item.status === 'uploading' ? `Uploading ${item.progress}%` : st.label;
+        const dimsText = item.width && item.height ? `${item.width}×${item.height}px` : 'Detecting...';
+        const cardCls =
+          item.status === 'failed' || item.status === 'invalid'
+            ? 'is-failed'
+            : item.status === 'done'
+              ? 'is-done'
+              : '';
+        return `
+      <div class="upload-queue-card ${cardCls}" data-queue-uid="${escapeHtml(item.uid)}">
+        <div class="upload-preview-stage">
+          ${
+            item.previewUrl
+              ? `<img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.file.name)}">`
+              : `<div class="thumb-placeholder"><i class="fa-solid fa-file-image"></i><span>No preview</span></div>`
+          }
+          <span class="upload-queue-badge ${st.cls}">${escapeHtml(badgeText)}</span>
+        </div>
+        <div class="upload-queue-body">
+          <div class="upload-queue-name" title="${escapeHtml(item.file.name)}">${escapeHtml(item.file.name)}</div>
+          <div class="upload-queue-meta">${formatBytes(item.file.size)} &bull; ${escapeHtml(dimsText)}</div>
+          <div class="upload-progress-track">
+            <div class="upload-progress-bar ${item.status === 'failed' || item.status === 'invalid' ? 'is-error' : ''}" style="width: ${item.progress}%;"></div>
+          </div>
+          ${item.error ? `<div class="upload-queue-err">${escapeHtml(item.error)}</div>` : ''}
+          <div class="upload-queue-footer">
+            <div>
+              ${
+                item.status === 'failed'
+                  ? `<button type="button" class="btn btn-outline btn-xs js-queue-retry" data-uid="${escapeHtml(item.uid)}" ${state.isUploadingPosters ? 'disabled' : ''}>
+                       <i class="fa-solid fa-rotate-right"></i> Retry
+                     </button>`
+                  : ''
+              }
+            </div>
+            <button type="button" class="btn btn-outline btn-xs js-queue-remove" data-uid="${escapeHtml(item.uid)}" ${item.status === 'uploading' || item.status === 'saving' ? 'disabled' : ''}>
+              <i class="fa-solid fa-xmark"></i> Remove
+            </button>
+          </div>
+        </div>
+      </div>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('.js-queue-remove').forEach((btn) =>
+      btn.addEventListener('click', () => removePosterQueueItem(btn.dataset.uid))
+    );
+    grid.querySelectorAll('.js-queue-retry').forEach((btn) =>
+      btn.addEventListener('click', () => retrySinglePosterItem(btn.dataset.uid))
+    );
+
+    updateOverallUploadProgress();
+  }
+
+  function removePosterQueueItem(uid) {
+    const idx = state.posterQueue.findIndex((i) => i.uid === uid);
+    if (idx < 0) return;
+    const [removed] = state.posterQueue.splice(idx, 1);
+    if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+    renderPosterQueue();
+  }
+
+  function clearPosterQueue() {
+    state.posterQueue.forEach((item) => {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    });
+    state.posterQueue = [];
+    renderPosterQueue();
+  }
+
+  async function enqueuePosterFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    const formData = new FormData();
-    files.forEach((f) => formData.append('images', f));
-    formData.append('is_published', 'true');
+
+    // Pre-fetch upload policy so file size limits match the server exactly
+    if (!state.uploadConfig) {
+      try {
+        await fetchUploadAuthConfig('graphic_gallery');
+      } catch {
+        // Proceed with defaults; server will still validate on upload
+      }
+    }
+
+    const maxBytes = state.uploadConfig?.max_file_size_bytes || DEFAULT_MAX_UPLOAD_BYTES;
+    let invalidAdded = 0;
+
+    for (const file of files) {
+      const uid = `pq-${++queueSeq}-${Date.now()}`;
+      const validationErr = validateClientImageFile(file, maxBytes);
+      const previewUrl = !validationErr ? URL.createObjectURL(file) : null;
+
+      const entry = {
+        uid,
+        file,
+        previewUrl,
+        width: null,
+        height: null,
+        status: validationErr ? 'invalid' : 'ready',
+        progress: 0,
+        error: validationErr || '',
+      };
+
+      if (validationErr) invalidAdded += 1;
+      state.posterQueue.push(entry);
+
+      if (previewUrl) {
+        readImageDimensions(previewUrl).then((dims) => {
+          entry.width = dims.width;
+          entry.height = dims.height;
+          renderPosterQueue();
+        });
+      }
+    }
+
+    if (invalidAdded > 0) {
+      setPosterBanner(
+        `${invalidAdded} file(s) could not be queued because of file type or size limits. Check the red error messages below.`,
+        true
+      );
+    } else {
+      setPosterBanner(
+        `${files.length} poster(s) ready for preview. Click "Upload Posters" to publish them directly to cloud storage.`,
+        false
+      );
+    }
+
+    renderPosterQueue();
+  }
+
+  async function uploadSinglePosterQueueItem(item) {
+    item.status = 'uploading';
+    item.progress = 2;
+    item.error = '';
+    renderPosterQueue();
 
     try {
-      showToast(`Uploading ${files.length} poster(s)...`);
-      const res = await apiFetch('/graphic-designs/bulk-upload/', {
-        method: 'POST',
-        body: formData,
+      const directRes = await uploadFileToVercelBlob(item.file, {
+        folder: 'graphic_gallery',
+        width: item.width,
+        height: item.height,
+        onProgress: (pct) => {
+          item.progress = Math.max(2, Math.min(95, pct));
+          renderPosterQueue();
+        },
       });
-      showToast(`Uploaded ${res.count || files.length} poster(s) to the gallery.`);
+
+      if (directRes.mode === 'vercel_blob' && directRes.blob?.url) {
+        item.status = 'saving';
+        item.progress = 96;
+        renderPosterQueue();
+
+        const rawStem = item.file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+        await apiFetch('/graphic-designs/register-blob/', {
+          method: 'POST',
+          body: JSON.stringify({
+            url: directRes.blob.url,
+            pathname: directRes.blob.pathname,
+            title: rawStem || 'Poster',
+            content_type: directRes.blob.contentType || directRes.mime,
+            size_bytes: item.file.size,
+            width: item.width,
+            height: item.height,
+            is_published: true,
+          }),
+        });
+      } else {
+        // Local development fallback (single-file XHR with live upload progress)
+        const formData = new FormData();
+        formData.append('images', item.file);
+        formData.append('is_published', 'true');
+        await xhrUploadFormData('/graphic-designs/bulk-upload/', formData, (pct) => {
+          item.progress = Math.max(2, Math.min(99, pct));
+          renderPosterQueue();
+        });
+      }
+
+      item.status = 'done';
+      item.progress = 100;
+      item.error = '';
+      renderPosterQueue();
+      return true;
+    } catch (err) {
+      item.status = 'failed';
+      item.error = err?.message || 'Upload failed. Click Retry to try again.';
+      renderPosterQueue();
+      return false;
+    }
+  }
+
+  async function runPosterQueueUploads(targetStatuses = ['ready']) {
+    if (state.isUploadingPosters) return;
+    const targets = state.posterQueue.filter((item) => targetStatuses.includes(item.status));
+    if (!targets.length) return;
+
+    state.isUploadingPosters = true;
+    setPosterBanner('');
+    renderPosterQueue();
+
+    let succeeded = 0;
+    let failed = 0;
+
+    for (const item of targets) {
+      const ok = await uploadSinglePosterQueueItem(item);
+      if (ok) succeeded += 1;
+      else failed += 1;
+    }
+
+    state.isUploadingPosters = false;
+    renderPosterQueue();
+
+    if (succeeded > 0) {
       await loadGraphicDesigns();
       loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
+    }
+
+    if (failed === 0 && succeeded > 0) {
+      const msg = `Successfully uploaded ${succeeded} poster${succeeded === 1 ? '' : 's'} to the Graphic Design gallery.`;
+      setPosterBanner(msg, false);
+      showToast(msg);
+    } else if (failed > 0 && succeeded > 0) {
+      const msg = `Uploaded ${succeeded} poster(s), but ${failed} failed. Click "Retry Failed" to retry.`;
+      setPosterBanner(msg, true);
+      showToast(msg, true);
+    } else if (failed > 0) {
+      const msg = `${failed} poster upload${failed === 1 ? '' : 's'} failed. Review the error below and click Retry.`;
+      setPosterBanner(msg, true);
+      showToast(msg, true);
+    }
+  }
+
+  async function retrySinglePosterItem(uid) {
+    if (state.isUploadingPosters) return;
+    const item = state.posterQueue.find((i) => i.uid === uid && i.status === 'failed');
+    if (!item) return;
+
+    state.isUploadingPosters = true;
+    renderPosterQueue();
+    const ok = await uploadSinglePosterQueueItem(item);
+    state.isUploadingPosters = false;
+    renderPosterQueue();
+
+    if (ok) {
+      await loadGraphicDesigns();
+      loadDashboard();
+      setPosterBanner(`Successfully uploaded "${item.file.name}".`, false);
+      showToast(`Uploaded "${item.file.name}".`);
+    } else {
+      setPosterBanner(`Retry failed for "${item.file.name}": ${item.error}`, true);
+      showToast(item.error, true);
     }
   }
 
@@ -797,16 +1315,48 @@
   const bulkInput = document.getElementById('graphic-bulk-upload-input');
   if (bulkInput) {
     bulkInput.addEventListener('change', async (e) => {
-      await handleBulkPosterUpload(e.target.files);
+      await enqueuePosterFiles(e.target.files);
       e.target.value = '';
     });
   }
   const dropInput = document.getElementById('graphic-dropzone-input');
   if (dropInput) {
     dropInput.addEventListener('change', async (e) => {
-      await handleBulkPosterUpload(e.target.files);
+      await enqueuePosterFiles(e.target.files);
       e.target.value = '';
     });
+  }
+  const dropzone = document.getElementById('graphic-dropzone');
+  if (dropzone) {
+    ['dragenter', 'dragover'].forEach((evtName) => {
+      dropzone.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        dropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evtName) => {
+      dropzone.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('is-dragover');
+      });
+    });
+    dropzone.addEventListener('drop', async (e) => {
+      if (e.dataTransfer?.files?.length) {
+        await enqueuePosterFiles(e.dataTransfer.files);
+      }
+    });
+  }
+  const startUploadBtn = document.getElementById('poster-upload-start-btn');
+  if (startUploadBtn) {
+    startUploadBtn.addEventListener('click', () => runPosterQueueUploads(['ready']));
+  }
+  const retryAllBtn = document.getElementById('poster-upload-retry-all-btn');
+  if (retryAllBtn) {
+    retryAllBtn.addEventListener('click', () => runPosterQueueUploads(['failed']));
+  }
+  const clearQueueBtn = document.getElementById('poster-upload-clear-btn');
+  if (clearQueueBtn) {
+    clearQueueBtn.addEventListener('click', clearPosterQueue);
   }
 
   async function toggleGraphicPublish(id) {
@@ -942,17 +1492,60 @@
   document.getElementById('media-direct-upload').addEventListener('change', async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    const formData = new FormData();
-    formData.append('folder', document.getElementById('media-upload-folder').value);
-    files.forEach((f) => formData.append('files', f));
-    try {
-      await apiFetch('/admin/media/', { method: 'POST', body: formData });
-      showToast(`Uploaded ${files.length} image(s) successfully.`);
-      e.target.value = '';
+    const folder = document.getElementById('media-upload-folder').value;
+    const progressWrap = document.getElementById('media-upload-progress');
+    const progressLabel = document.getElementById('media-upload-label');
+    const progressPct = document.getElementById('media-upload-percent');
+    const progressBar = document.getElementById('media-upload-bar');
+
+    if (progressWrap) progressWrap.classList.remove('hidden');
+
+    let succeeded = 0;
+    const errors = [];
+
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      const setPct = (pct) => {
+        const overall = Math.round(((i + pct / 100) / files.length) * 100);
+        if (progressLabel) progressLabel.textContent = `Uploading ${file.name} (${i + 1}/${files.length})...`;
+        if (progressPct) progressPct.textContent = `${overall}%`;
+        if (progressBar) progressBar.style.width = `${overall}%`;
+      };
+
+      try {
+        setPct(5);
+        const directRes = await uploadFileToVercelBlob(file, { folder, onProgress: setPct });
+        if (directRes.mode === 'vercel_blob' && directRes.blob?.url) {
+          await apiFetch('/admin/media/register-blob/', {
+            method: 'POST',
+            body: JSON.stringify({ url: directRes.blob.url, folder }),
+          });
+        } else {
+          const formData = new FormData();
+          formData.append('folder', folder);
+          formData.append('files', file);
+          await xhrUploadFormData('/admin/media/', formData, setPct);
+        }
+        succeeded += 1;
+      } catch (err) {
+        errors.push(`${file.name}: ${err.message}`);
+      }
+    }
+
+    e.target.value = '';
+    if (progressWrap) progressWrap.classList.add('hidden');
+    if (progressBar) progressBar.style.width = '0%';
+
+    if (succeeded > 0) {
       await loadMediaLibrary();
       loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
+    }
+    if (errors.length === 0) {
+      showToast(`Uploaded ${succeeded} image(s) successfully.`);
+    } else if (succeeded > 0) {
+      showToast(`Uploaded ${succeeded} image(s), ${errors.length} failed: ${errors[0]}`, true);
+    } else {
+      showToast(errors[0] || 'Media upload failed.', true);
     }
   });
 

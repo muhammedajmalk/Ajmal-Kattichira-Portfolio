@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/admin-assets/admin.css?v=2">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=3">
 </head>
 <body>
 
@@ -342,18 +342,52 @@
             </div>
             <div class="media-upload-bar">
               <label for="graphic-bulk-upload-input" class="btn btn-primary" id="add-graphic-btn">
-                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Poster Images
+                <i class="fa-solid fa-cloud-arrow-up"></i> Select Poster Images
               </label>
-              <input type="file" id="graphic-bulk-upload-input" accept=".jpg,.jpeg,.png,.webp" multiple hidden>
+              <input type="file" id="graphic-bulk-upload-input" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif" multiple hidden>
             </div>
           </div>
 
-          <div class="upload-dropzone" id="graphic-dropzone" style="margin-bottom: 1.5rem;">
-            <input type="file" id="graphic-dropzone-input" accept=".jpg,.jpeg,.png,.webp" multiple>
+          <div class="upload-dropzone" id="graphic-dropzone" style="margin-bottom: 1.25rem;">
+            <input type="file" id="graphic-dropzone-input" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif" multiple>
             <div class="upload-hint">
-              <i class="fa-solid fa-images"></i>
-              <span><strong>Image-Only Poster Gallery:</strong> Click or drop multiple JPG, PNG, or WEBP posters here — no descriptions or links required.</span>
+              <i class="fa-solid fa-cloud-arrow-up"></i>
+              <span><strong>Direct Poster Upload:</strong> Click or drag &amp; drop JPG, PNG, WebP, or AVIF posters here (multiple files, up to 50 MB each — preserves original dimensions).</span>
             </div>
+          </div>
+
+          <!-- Poster Upload Queue (Preview Before Upload, Live Progress & Retry) -->
+          <div id="poster-upload-queue-panel" class="panel upload-queue-panel hidden" style="margin-bottom: 1.5rem;">
+            <div class="panel-header upload-queue-header">
+              <div>
+                <h3><i class="fa-solid fa-layer-group"></i> Poster Upload Queue</h3>
+                <span class="muted-note" id="poster-queue-summary">0 files selected</span>
+              </div>
+              <div class="action-group upload-queue-actions">
+                <button type="button" id="poster-upload-retry-all-btn" class="btn btn-outline btn-xs hidden">
+                  <i class="fa-solid fa-rotate-right"></i> Retry Failed
+                </button>
+                <button type="button" id="poster-upload-clear-btn" class="btn btn-outline btn-xs">
+                  <i class="fa-solid fa-broom"></i> Clear Queue
+                </button>
+                <button type="button" id="poster-upload-start-btn" class="btn btn-primary btn-xs">
+                  <i class="fa-solid fa-cloud-arrow-up"></i> Upload Posters
+                </button>
+              </div>
+            </div>
+
+            <div id="poster-upload-overall" class="upload-overall-wrap hidden">
+              <div class="upload-overall-meta">
+                <span id="poster-overall-label">Uploading...</span>
+                <strong id="poster-overall-percent">0%</strong>
+              </div>
+              <div class="upload-progress-track">
+                <div id="poster-overall-bar" class="upload-progress-bar" style="width: 0%;"></div>
+              </div>
+            </div>
+
+            <div id="poster-upload-banner" class="upload-feedback-banner hidden" role="status" aria-live="polite"></div>
+            <div id="poster-upload-queue-grid" class="upload-queue-grid"></div>
           </div>
 
           <div id="graphic-list-container" class="media-grid"></div>
@@ -379,7 +413,17 @@
               <label for="media-direct-upload" class="btn btn-primary">
                 <i class="fa-solid fa-cloud-arrow-up"></i> Upload Images
               </label>
-              <input type="file" id="media-direct-upload" accept=".jpg,.jpeg,.png,.webp" multiple hidden>
+              <input type="file" id="media-direct-upload" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif" multiple hidden>
+            </div>
+          </div>
+
+          <div id="media-upload-progress" class="panel upload-queue-panel hidden" style="margin-bottom: 1.25rem;">
+            <div class="upload-overall-meta">
+              <span id="media-upload-label">Uploading media...</span>
+              <strong id="media-upload-percent">0%</strong>
+            </div>
+            <div class="upload-progress-track">
+              <div id="media-upload-bar" class="upload-progress-bar" style="width: 0%;"></div>
             </div>
           </div>
 
@@ -505,9 +549,9 @@
         </div>
 
         <div class="field-group">
-          <label for="web-thumbnail-file">Thumbnail Image (JPG, PNG, WEBP — max 10MB)</label>
+          <label for="web-thumbnail-file">Thumbnail Image (JPG, PNG, WEBP, AVIF — Direct Cloud Upload)</label>
           <div class="upload-dropzone">
-            <input type="file" id="web-thumbnail-file" accept=".jpg,.jpeg,.png,.webp">
+            <input type="file" id="web-thumbnail-file" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif">
             <div class="upload-hint">
               <i class="fa-solid fa-cloud-arrow-up"></i>
               <span>Click or choose an image file to upload / replace thumbnail</span>
@@ -626,6 +670,7 @@
     <span id="admin-toast-message">Action completed</span>
   </div>
 
-  <script src="/admin-assets/admin.js"></script>
+  <script src="/admin-assets/vercel-blob-client.js?v=1"></script>
+  <script src="/admin-assets/admin.js?v=2"></script>
 </body>
 </html>

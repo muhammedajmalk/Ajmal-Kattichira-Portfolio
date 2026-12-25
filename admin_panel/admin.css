@@ -1035,9 +1035,221 @@ h1, h2, h3, h4, strong {
   cursor: pointer;
   transition: var(--transition);
 }
-.upload-dropzone:hover {
-  background-color: rgba(165, 201, 74, 0.25);
+.upload-dropzone:hover,
+.upload-dropzone.is-dragover {
+  background-color: rgba(165, 201, 74, 0.28);
   border-color: var(--navbar);
+  transform: translateY(-1px);
+}
+
+/* Poster Upload Queue (Preview, Progress, Retry) */
+.upload-queue-panel {
+  border: 2px solid var(--navbar);
+  background-color: var(--surface-card);
+}
+
+.upload-queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.upload-queue-actions {
+  flex-wrap: wrap;
+}
+
+.upload-overall-wrap {
+  margin-bottom: 1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  border: 1.5px solid var(--border);
+}
+
+.upload-overall-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--navbar);
+  margin-bottom: 0.45rem;
+}
+
+.upload-progress-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background-color: rgba(9, 39, 20, 0.14);
+  overflow: hidden;
+  border: 1px solid rgba(9, 39, 20, 0.22);
+}
+
+.upload-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--background), var(--accent));
+  transition: width 0.18s ease;
+}
+
+.upload-progress-bar.is-error {
+  background: var(--accent-secondary);
+}
+
+.upload-feedback-banner {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-weight: 600;
+  border: 1.5px solid var(--navbar);
+  background-color: rgba(165, 201, 74, 0.22);
+  color: var(--navbar);
+}
+
+.upload-feedback-banner.is-error {
+  background-color: rgba(217, 106, 59, 0.16);
+  border-color: var(--accent-secondary);
+  color: #7c2d12;
+}
+
+.upload-queue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.upload-queue-card {
+  background-color: var(--surface);
+  border: 1.5px solid var(--navbar);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.upload-queue-card.is-failed {
+  border-color: var(--accent-secondary);
+}
+
+.upload-queue-card.is-done {
+  border-color: var(--background);
+}
+
+.upload-preview-stage {
+  position: relative;
+  background-color: var(--surface-parchment);
+  border-bottom: 1.5px solid var(--border);
+  padding: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+}
+
+.upload-preview-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 190px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.upload-queue-badge {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border: 1px solid var(--navbar);
+  background-color: var(--surface-card);
+  color: var(--navbar);
+}
+
+.upload-queue-badge.status-uploading {
+  background-color: var(--accent);
+  color: var(--navbar);
+}
+
+.upload-queue-badge.status-done {
+  background-color: var(--background);
+  color: var(--surface);
+}
+
+.upload-queue-badge.status-failed {
+  background-color: var(--accent-secondary);
+  color: var(--surface);
+  border-color: var(--accent-secondary);
+}
+
+.upload-queue-body {
+  padding: 0.7rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1;
+}
+
+.upload-queue-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--navbar);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-queue-meta {
+  font-size: 0.72rem;
+  font-family: var(--font-code);
+  color: var(--text-muted);
+}
+
+.upload-queue-err {
+  font-size: 0.74rem;
+  color: #9a3412;
+  background-color: rgba(217, 106, 59, 0.14);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  line-height: 1.35;
+}
+
+.upload-queue-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-top: auto;
+  padding-top: 0.3rem;
+}
+
+/* Preserve natural poster aspect ratio inside Admin Poster Gallery cards */
+.poster-admin-thumb-wrap {
+  position: relative;
+  width: 100%;
+  background-color: var(--surface-parchment);
+  border-bottom: 2px solid var(--navbar);
+  padding: 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+}
+
+.poster-admin-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 6px;
 }
 .upload-dropzone input[type="file"] {
   position: absolute;

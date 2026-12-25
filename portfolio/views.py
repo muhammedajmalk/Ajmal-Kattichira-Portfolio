@@ -35,12 +35,16 @@ from .serializers import (
     WebsiteProjectSerializer,
 )
 from .validators import (
+    ALLOWED_EXTENSIONS,
+    ALLOWED_MIME_TYPES,
     UPLOAD_FOLDERS,
+    create_upload_grant_token,
     delete_uploaded_image,
     is_cloud_media_url,
     list_supabase_storage_files,
     list_uploaded_blobs,
     save_uploaded_image,
+    validate_registered_blob_url,
 )
 
 
@@ -153,7 +157,7 @@ def admin_panel_view(request, subpath=''):
 
 
 def admin_asset_view(request, filename: str):
-    if filename not in ('admin.css', 'admin.js'):
+    if filename not in ('admin.css', 'admin.js', 'vercel-blob-client.js'):
         raise Http404('Asset not found')
     return serve_file_from_base(f'admin_panel/{filename}')
 
@@ -423,11 +427,17 @@ class WebsiteProjectListCreateView(APIView):
     def post(self, request):
         data = request.data.copy()
 
-        # Handle thumbnail upload if provided
+        # Handle thumbnail upload if provided (multipart file or pre-uploaded Blob URL)
         thumbnail_file = request.FILES.get('thumbnail_file') or request.FILES.get('thumbnail')
         if thumbnail_file:
             saved_path = save_uploaded_image(thumbnail_file, 'website_projects')
             data['thumbnail'] = saved_path
+        elif isinstance(data.get('thumbnail'), str) and data.get('thumbnail', '').strip().startswith('https://'):
+            clean_url, _ = validate_registered_blob_url(
+                data['thumbnail'],
+                allowed_folders=('website_projects',),
+            )
+            data['thumbnail'] = clean_url
 
         if 'is_published' in data:
             data['is_published'] = parse_bool_field(data.get('is_published'), True)
@@ -473,6 +483,12 @@ class WebsiteProjectDetailView(APIView):
         if thumbnail_file:
             saved_path = save_uploaded_image(thumbnail_file, 'website_projects')
             data['thumbnail'] = saved_path
+        elif isinstance(data.get('thumbnail'), str) and data.get('thumbnail', '').strip().startswith('https://'):
+            clean_url, _ = validate_registered_blob_url(
+                data['thumbnail'],
+                allowed_folders=('website_projects',),
+            )
+            data['thumbnail'] = clean_url
         elif 'thumbnail' in data and not isinstance(data.get('thumbnail'), str):
             data.pop('thumbnail', None)
 
@@ -485,7 +501,7 @@ class WebsiteProjectDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         updated = serializer.save()
 
-        if thumbnail_file and old_thumbnail and old_thumbnail != updated.thumbnail:
+        if (thumbnail_file or (isinstance(data.get('thumbnail'), str) and data.get('thumbnail'))) and old_thumbnail and old_thumbnail != updated.thumbnail:
             delete_uploaded_image(old_thumbnail)
 
         log_activity(
@@ -721,6 +737,171 @@ class GraphicDesignGalleryDeleteView(APIView):
             delete_uploaded_image(path)
         log_activity(request.user, 'deleted', 'media', design.title, 'Removed gallery image')
         return Response({'message': 'Gallery image deleted.'})
+
+
+class AdminBlobUploadAuthView(APIView):
+    """
+    Returns client-upload configuration and a short-lived HMAC-signed upload grant
+    for authenticated admins. Never exposes BLOB_READ_WRITE_TOKEN to the browser.
+    """
+
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request):
+        requested_folder = str(request.data.get('folder', '')).strip()
+        if requested_folder and requested_folder not in UPLOAD_FOLDERS:
+            raise ValidationError({'folder': f'Invalid upload folder "{requested_folder}".'})
+
+        allowed_folders = [requested_folder] if requested_folder else list(UPLOAD_FOLDERS.keys())
+        has_blob_token = bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip())
+        is_vercel = bool(getattr(settings, 'IS_VERCEL', False))
+        force_blob_client = bool(getattr(settings, 'FORCE_VERCEL_BLOB_CLIENT_UPLOAD', False))
+
+        use_vercel_blob = has_blob_token and (is_vercel or force_blob_client)
+
+        if use_vercel_blob:
+            max_bytes = getattr(settings, 'MAX_BLOB_UPLOAD_BYTES', 50 * 1024 * 1024)
+            max_mb = getattr(settings, 'MAX_BLOB_UPLOAD_MB', 50)
+            grant_token = create_upload_grant_token(
+                request.user,
+                allowed_folders=allowed_folders,
+                max_bytes=max_bytes,
+                ttl_seconds=600,
+            )
+            return Response(
+                {
+                    'mode': 'vercel_blob',
+                    'handle_upload_url': '/api/blob-upload',
+                    'grant_token': grant_token,
+                    'max_file_size_bytes': max_bytes,
+                    'max_file_size_mb': max_mb,
+                    'allowed_mime_types': ALLOWED_MIME_TYPES,
+                    'allowed_extensions': sorted(ALLOWED_EXTENSIONS),
+                    'folders': UPLOAD_FOLDERS,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        max_bytes = getattr(settings, 'MAX_UPLOAD_SIZE_BYTES', 25 * 1024 * 1024)
+        max_mb = getattr(settings, 'MAX_UPLOAD_SIZE_MB', 25)
+        return Response(
+            {
+                'mode': 'local_direct',
+                'handle_upload_url': None,
+                'grant_token': None,
+                'max_file_size_bytes': max_bytes,
+                'max_file_size_mb': max_mb,
+                'allowed_mime_types': ALLOWED_MIME_TYPES,
+                'allowed_extensions': sorted(ALLOWED_EXTENSIONS),
+                'folders': UPLOAD_FOLDERS,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class GraphicDesignRegisterBlobView(APIView):
+    """
+    Registers a poster image already uploaded directly from the browser to Vercel Blob
+    (bypassing the 4.5 MB Vercel Serverless payload limit) as a GraphicDesign DB record.
+    """
+
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request):
+        raw_items = request.data.get('items')
+        if raw_items is None:
+            raw_items = [request.data]
+        if not isinstance(raw_items, list) or not raw_items:
+            raise ValidationError({'items': 'Provide at least one uploaded poster blob record.'})
+
+        max_blob_bytes = getattr(settings, 'MAX_BLOB_UPLOAD_BYTES', 50 * 1024 * 1024)
+        max_order = (
+            GraphicDesign.objects.order_by('-display_order')
+            .values_list('display_order', flat=True)
+            .first()
+            or 0
+        )
+
+        created = []
+        for idx, item in enumerate(raw_items, start=1):
+            if not isinstance(item, dict):
+                raise ValidationError({'items': 'Each uploaded poster entry must be a JSON object.'})
+
+            clean_url, pathname = validate_registered_blob_url(
+                item.get('url', ''),
+                allowed_folders=('graphic_gallery', 'graphic_covers'),
+            )
+
+            size_bytes = item.get('size_bytes')
+            if size_bytes is not None and size_bytes != '':
+                try:
+                    size_int = int(size_bytes)
+                except (TypeError, ValueError):
+                    raise ValidationError({'size_bytes': 'Invalid file size value.'})
+                if size_int <= 0 or size_int > max_blob_bytes:
+                    max_mb = getattr(settings, 'MAX_BLOB_UPLOAD_MB', 50)
+                    raise ValidationError({'size_bytes': f'File size must be between 1 byte and {max_mb} MB.'})
+
+            raw_title = str(item.get('title') or '').strip()
+            if not raw_title:
+                raw_title = Path(pathname).stem.replace('-', ' ').replace('_', ' ').strip()
+            title = (raw_title[:120] or f'Poster {max_order + idx}')
+            is_published = parse_bool_field(item.get('is_published'), True)
+
+            design = GraphicDesign.objects.create(
+                title=title,
+                description='',
+                category='Poster Design',
+                cover_image=clean_url,
+                is_published=is_published,
+                display_order=max_order + idx,
+            )
+            created.append(design)
+
+        log_activity(
+            request.user,
+            'uploaded',
+            'graphic_design',
+            f'{len(created)} poster(s)',
+            'Direct Vercel Blob upload to Graphic Design gallery',
+        )
+        return Response(
+            {
+                'design': GraphicDesignSerializer(created[0]).data if len(created) == 1 else None,
+                'designs': GraphicDesignSerializer(created, many=True).data,
+                'count': len(created),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminMediaRegisterBlobView(APIView):
+    """Logs and acknowledges a direct Vercel Blob upload performed from the Media Library."""
+
+    permission_classes = [IsPortfolioAdmin]
+
+    def post(self, request):
+        folder_key = str(request.data.get('folder', 'graphic_gallery')).strip()
+        if folder_key not in UPLOAD_FOLDERS:
+            raise ValidationError({'folder': f'Invalid upload folder "{folder_key}".'})
+
+        clean_url, pathname = validate_registered_blob_url(
+            request.data.get('url', ''),
+            allowed_folders=(folder_key,),
+        )
+        filename = Path(pathname).name
+        log_activity(request.user, 'uploaded', 'media', filename, f'Direct Vercel Blob upload ({folder_key})')
+        return Response(
+            {
+                'uploaded': {
+                    'url': clean_url,
+                    'pathname': pathname,
+                    'folder': folder_key,
+                    'name': filename,
+                }
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class GraphicDesignBulkUploadView(APIView):

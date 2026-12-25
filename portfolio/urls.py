@@ -10,7 +10,9 @@ urlpatterns = [
     path('admin/logout/', views.AdminLogoutView.as_view(), name='api-admin-logout'),
     path('admin/me/', views.AdminMeView.as_view(), name='api-admin-me'),
     path('admin/dashboard/', views.AdminDashboardStatsView.as_view(), name='api-admin-dashboard'),
+    path('admin/blob-upload-auth/', views.AdminBlobUploadAuthView.as_view(), name='api-admin-blob-upload-auth'),
     path('admin/media/', views.AdminMediaLibraryView.as_view(), name='api-admin-media'),
+    path('admin/media/register-blob/', views.AdminMediaRegisterBlobView.as_view(), name='api-admin-media-register-blob'),
     path('admin/inquiries/', views.AdminContactInquiryListView.as_view(), name='api-admin-inquiries'),
     path('admin/inquiries/<int:pk>/', views.AdminContactInquiryDetailView.as_view(), name='api-admin-inquiry-detail'),
 
@@ -25,6 +27,7 @@ urlpatterns = [
     # Graphic Design & Posters
     path('graphic-designs/', views.GraphicDesignListCreateView.as_view(), name='api-graphic-list'),
     path('graphic-designs/bulk-upload/', views.GraphicDesignBulkUploadView.as_view(), name='api-graphic-bulk-upload'),
+    path('graphic-designs/register-blob/', views.GraphicDesignRegisterBlobView.as_view(), name='api-graphic-register-blob'),
     path('graphic-designs/reorder/', views.GraphicDesignReorderView.as_view(), name='api-graphic-reorder'),
     path('graphic-designs/<int:pk>/', views.GraphicDesignDetailView.as_view(), name='api-graphic-detail'),
     path('graphic-designs/<int:pk>/images/', views.GraphicDesignGalleryUploadView.as_view(), name='api-graphic-gallery-upload'),

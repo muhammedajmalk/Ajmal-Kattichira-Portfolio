@@ -1,6 +1,10 @@
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -11,8 +15,8 @@ from django.conf import settings
 from PIL import Image, UnidentifiedImageError
 from rest_framework.exceptions import ValidationError
 
-ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
-ALLOWED_PILLOW_FORMATS = {'JPEG', 'PNG', 'WEBP'}
+ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.avif'}
+ALLOWED_PILLOW_FORMATS = {'JPEG', 'PNG', 'WEBP', 'AVIF'}
 
 UPLOAD_FOLDERS = {
     'website_projects': 'uploads/website_projects',
@@ -25,7 +29,20 @@ MIME_BY_EXT = {
     '.jpeg': 'image/jpeg',
     '.png': 'image/png',
     '.webp': 'image/webp',
+    '.avif': 'image/avif',
 }
+
+ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
+
+
+def _is_valid_avif_header(header_bytes: bytes) -> bool:
+    """Validates ISO-BMFF AVIF container magic bytes when Pillow lacks an AVIF codec."""
+    if len(header_bytes) < 12:
+        return False
+    if header_bytes[4:8] != b'ftyp':
+        return False
+    brands = header_bytes[8:64]
+    return any(brand in brands for brand in (b'avif', b'avis', b'mif1', b'miaf'))
 
 
 def sanitize_stem(filename: str) -> str:
@@ -45,32 +62,110 @@ def validate_image_file(uploaded_file) -> str:
     ext = Path(uploaded_file.name or '').suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise ValidationError(
-            f'Unsupported file type "{ext}". Allowed formats: JPG, JPEG, PNG, WEBP.'
+            f'Unsupported file type "{ext}". Allowed formats: JPG, JPEG, PNG, WEBP, AVIF.'
         )
 
-    max_bytes = getattr(settings, 'MAX_UPLOAD_SIZE_BYTES', 10 * 1024 * 1024)
+    max_bytes = getattr(settings, 'MAX_UPLOAD_SIZE_BYTES', 25 * 1024 * 1024)
     if uploaded_file.size > max_bytes:
-        max_mb = getattr(settings, 'MAX_UPLOAD_SIZE_MB', 10)
+        max_mb = getattr(settings, 'MAX_UPLOAD_SIZE_MB', 25)
         raise ValidationError(f'File size exceeds maximum limit of {max_mb} MB.')
 
-    # Verify genuine image content using Pillow (reject spoofed/corrupted files)
+    # Verify genuine image content using Pillow (with ISO-BMFF fallback for AVIF)
     try:
         uploaded_file.seek(0)
         with Image.open(uploaded_file) as img:
             img_format = (img.format or '').upper()
             if img_format not in ALLOWED_PILLOW_FORMATS:
                 raise ValidationError(
-                    f'Invalid image format "{img_format}". Allowed: JPEG, PNG, WEBP.'
+                    f'Invalid image format "{img_format}". Allowed: JPEG, PNG, WEBP, AVIF.'
                 )
             img.verify()
     except ValidationError:
         raise
     except (UnidentifiedImageError, OSError, Exception):
-        raise ValidationError('Uploaded file is not a valid or readable image.')
+        if ext == '.avif':
+            uploaded_file.seek(0)
+            header = uploaded_file.read(64)
+            if not _is_valid_avif_header(header):
+                raise ValidationError('Uploaded AVIF file is not a valid or readable image.')
+        else:
+            raise ValidationError('Uploaded file is not a valid or readable image.')
     finally:
         uploaded_file.seek(0)
 
     return ext
+
+
+def create_upload_grant_token(
+    admin,
+    allowed_folders: list[str] | tuple[str, ...] | None = None,
+    max_bytes: int | None = None,
+    ttl_seconds: int = 600,
+) -> str:
+    """
+    Creates a short-lived HMAC-SHA256 upload grant token for api/blob-upload.mjs.
+    Signed strictly with settings.SECRET_KEY; never contains BLOB_READ_WRITE_TOKEN.
+    """
+    folders = [f for f in (allowed_folders or UPLOAD_FOLDERS.keys()) if f in UPLOAD_FOLDERS]
+    if not folders:
+        folders = list(UPLOAD_FOLDERS.keys())
+    effective_max = int(max_bytes or getattr(settings, 'MAX_BLOB_UPLOAD_BYTES', 50 * 1024 * 1024))
+    payload = {
+        'scope': 'vercel_blob_upload',
+        'admin_id': admin.id,
+        'username': admin.username,
+        'allowed_folders': folders,
+        'max_bytes': effective_max,
+        'exp': int(time.time()) + int(ttl_seconds),
+    }
+    raw_json = json.dumps(payload, separators=(',', ':'), sort_keys=True).encode('utf-8')
+    payload_b64 = base64.urlsafe_b64encode(raw_json).decode('ascii').rstrip('=')
+    sig_hex = hmac.new(
+        settings.SECRET_KEY.encode('utf-8'),
+        payload_b64.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+    return f'{payload_b64}.{sig_hex}'
+
+
+def validate_registered_blob_url(
+    image_url: str,
+    allowed_folders: list[str] | tuple[str, ...] | None = None,
+) -> tuple[str, str]:
+    """
+    Validates a client-uploaded Vercel Blob (or Supabase Storage) URL before saving to DB.
+    Ensures HTTPS, trusted storage host, permitted folder prefix, and allowed image extension.
+    Returns (clean_url, pathname).
+    """
+    clean_url = str(image_url or '').strip()
+    if not clean_url or not is_cloud_media_url(clean_url):
+        raise ValidationError('Invalid upload URL. Only verified Vercel Blob or cloud storage URLs are permitted.')
+
+    parsed = urllib.parse.urlparse(clean_url)
+    raw_path = urllib.parse.unquote(parsed.path or '').lstrip('/')
+
+    if is_supabase_storage_url(clean_url):
+        extracted = _extract_supabase_object_path(clean_url)
+        if not extracted:
+            raise ValidationError('Invalid cloud storage object path.')
+        _, pathname = extracted
+    else:
+        pathname = raw_path
+
+    if not pathname or '..' in pathname or '\\' in pathname or '\x00' in pathname:
+        raise ValidationError('Upload URL contains an invalid file path.')
+
+    folders = [f for f in (allowed_folders or UPLOAD_FOLDERS.keys()) if f in UPLOAD_FOLDERS]
+    if not any(pathname.startswith(f'{UPLOAD_FOLDERS[f]}/') for f in folders):
+        raise ValidationError('Uploaded file path is outside the allowed portfolio folders.')
+
+    ext = Path(pathname).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ValidationError(
+            f'Unsupported image extension "{ext}". Allowed formats: JPG, JPEG, PNG, WEBP, AVIF.'
+        )
+
+    return clean_url, pathname
 
 
 def is_vercel_blob_url(url: str) -> bool:
