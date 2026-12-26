@@ -232,10 +232,11 @@ if DATABASE_URL:
         try:
             _lower_db = _norm_url.lower()
             _is_local_pg = any(h in _lower_db for h in ('@localhost', '@127.0.0.1'))
+            _is_supabase_pooler = 'pooler.supabase.com' in _lower_db or ':6543/' in _lower_db
             _ssl_required = (not _is_local_pg) and ('sslmode=disable' not in _lower_db)
             _pg_config = dj_database_url.parse(
                 _norm_url,
-                conn_max_age=0 if IS_VERCEL else 60,
+                conn_max_age=0 if (IS_VERCEL or _is_supabase_pooler) else 60,
                 ssl_require=_ssl_required,
             )
             _raw_opts = dict(_pg_config.get('OPTIONS') or {})
@@ -247,6 +248,7 @@ if DATABASE_URL:
             # Required for Supabase PgBouncer transaction pooler (port 6543) & serverless stability
             _pg_config['DISABLE_SERVER_SIDE_CURSORS'] = True
             _pg_config['CONN_HEALTH_CHECKS'] = True
+            _pg_config['ATOMIC_REQUESTS'] = False
             DATABASES = {'default': _pg_config}
         except Exception as _db_exc:
             DATABASE_CONFIG_ERROR = f'{type(_db_exc).__name__}: Unable to parse host/port in DATABASE_URL'

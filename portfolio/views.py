@@ -16,7 +16,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .auth import IsPortfolioAdmin, extract_session_token
-from .bootstrap import REQUIRED_PORTFOLIO_TABLES, get_bootstrap_error
+from .bootstrap import (
+    REQUIRED_PORTFOLIO_TABLES,
+    classify_db_hint,
+    get_bootstrap_error,
+    reset_db_connection,
+    sanitize_db_error_message,
+)
 from .models import (
     ActivityLog,
     Admin,
@@ -287,6 +293,8 @@ class HealthCheckView(APIView):
         counts = {}
 
         try:
+            # Always clear any stale/aborted/closed connection before probing live DB health
+            reset_db_connection(force_close=False)
             with connection.cursor() as cursor:
                 cursor.execute('SELECT 1;')
                 cursor.fetchone()
@@ -315,11 +323,14 @@ class HealthCheckView(APIView):
                     'contact_inquiries': ContactInquiry.objects.count(),
                 }
         except Exception as exc:
-            from .bootstrap import _classify_db_hint, _sanitize_error_message
+            reset_db_connection(force_close=True)
+            root = exc.__cause__ or exc
             db_error = {
                 'error_type': type(exc).__name__,
-                'detail': _sanitize_error_message(exc),
-                'hint': _classify_db_hint(exc),
+                'root_error_type': type(root).__name__,
+                'detail': sanitize_db_error_message(exc),
+                'root_detail': sanitize_db_error_message(root) if root is not exc else None,
+                'hint': classify_db_hint(root) or classify_db_hint(exc),
             }
 
         bootstrap_error = get_bootstrap_error()
@@ -337,6 +348,7 @@ class HealthCheckView(APIView):
                 'is_permanent_db': is_permanent_db,
                 'is_ephemeral_db': is_ephemeral,
                 'tables_ready': tables_ready,
+                'tables_present': sorted(REQUIRED_PORTFOLIO_TABLES & existing_tables),
                 'missing_tables': missing_tables,
                 'seo_columns_ready': seo_columns_ready,
                 'has_blob_storage': has_blob,
@@ -344,7 +356,7 @@ class HealthCheckView(APIView):
                 'bootstrap_error': bootstrap_error,
                 'db_error': db_error,
             },
-            status=status.HTTP_200_OK if db_connected else status.HTTP_503_SERVICE_UNAVAILABLE,
+            status=status.HTTP_200_OK if (db_connected and tables_ready) else status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
 

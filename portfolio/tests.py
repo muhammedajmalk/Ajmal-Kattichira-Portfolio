@@ -818,3 +818,49 @@ class PortfolioBackendAPITests(TestCase):
                 format='json',
             )
             self.assertEqual(blocked_site.status_code, 503)
+
+    def test_bootstrap_rollback_connection_reset_and_atomic_false_migration(self):
+        import importlib
+        from unittest.mock import patch
+        from django.db import connection
+        import portfolio.bootstrap as boot
+
+        # 1. Migration 0003 must have atomic = False for PostgreSQL DDL+DML compatibility
+        m0003 = importlib.import_module('portfolio.migrations.0003_graphicdesign_seo_fields')
+        self.assertIs(m0003.Migration.atomic, False)
+
+        # 2. reset_db_connection() recovers cleanly when connection is marked needs_rollback or unusable
+        with patch.object(connection, 'is_usable', return_value=False), \
+             patch.object(connection, 'rollback') as mock_rb, \
+             patch.object(connection, 'close') as mock_close:
+            # Simulate an active underlying connection object
+            orig_conn = connection.connection
+            if orig_conn is None:
+                connection.ensure_connection()
+            boot.reset_db_connection(force_close=False)
+            self.assertTrue(mock_rb.called)
+            self.assertTrue(mock_close.called)
+
+        # 3. Bootstrap error preserves original SQL exception & never leaves /api/health/ broken
+        prev_boot = boot._BOOTSTRAPPED
+        prev_err = boot._BOOTSTRAP_ERROR
+        try:
+            boot._BOOTSTRAPPED = False
+            boot._BOOTSTRAP_ERROR = None
+            with patch.object(boot, '_needs_schema_sync', side_effect=RuntimeError('simulated root DDL failure')):
+                ok = boot.ensure_serverless_ready(raise_on_error=False)
+                self.assertFalse(ok)
+                err = boot.get_bootstrap_error()
+                self.assertIsNotNone(err)
+                self.assertIn('simulated root DDL failure', err['detail'])
+                self.assertEqual(err['error_type'], 'RuntimeError')
+
+            # Health endpoint still connects cleanly on a fresh connection and surfaces bootstrap_error
+            health = self.public_client.get('/api/health/')
+            self.assertEqual(health.status_code, 200)
+            hdata = health.json()
+            self.assertTrue(hdata['database_connected'])
+            self.assertIn('simulated root DDL failure', hdata['bootstrap_error']['detail'])
+        finally:
+            boot._BOOTSTRAPPED = prev_boot
+            boot._BOOTSTRAP_ERROR = prev_err

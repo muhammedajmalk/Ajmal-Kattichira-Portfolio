@@ -33,6 +33,9 @@ def backfill_poster_seo(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    # Required on PostgreSQL: mixing ADD COLUMN + UPDATE (RunPython) + ADD UNIQUE CONSTRAINT
+    # inside a single atomic transaction triggers "cannot ALTER TABLE ... because it has pending trigger events".
+    atomic = False
 
     dependencies = [
         ('portfolio', '0002_contactinquiry_alter_graphicdesign_title'),
