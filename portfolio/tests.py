@@ -779,13 +779,25 @@ class PortfolioBackendAPITests(TestCase):
         self.assertTrue(hdata['seo_columns_ready'])
         self.assertEqual(hdata['missing_tables'], [])
 
-        # 2. Supabase/Prisma pooler query params (pgbouncer, supa, connection_limit) are stripped safely
-        parsed = dj_database_url.parse(
-            'postgresql://postgres.ref:pass@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true&supa=base-pooler.x&connection_limit=1&sslmode=require',
-            ssl_require=True,
+        # 2. Supabase/Prisma pooler query params & unescaped special chars in passwords normalize cleanly
+        from backend.settings import _normalize_database_url
+
+        norm_special, err_special = _normalize_database_url(
+            "DATABASE_URL=postgresql://postgres.ref:P@ss#Word[1]!@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true&supa=base-pooler.x&sslmode=require"
         )
+        self.assertEqual(err_special, '')
+        parsed = dj_database_url.parse(norm_special, ssl_require=True)
+        self.assertEqual(parsed['HOST'], 'aws-0-ap-south-1.pooler.supabase.com')
+        self.assertEqual(parsed['PORT'], 6543)
+        self.assertEqual(parsed['PASSWORD'], 'P@ss#Word[1]!')
         clean_opts = {k: v for k, v in (parsed.get('OPTIONS') or {}).items() if k in _ALLOWED_LIBPQ_OPTIONS}
         self.assertEqual(clean_opts, {'sslmode': 'require'})
+
+        # Literal placeholder is flagged clearly
+        _, err_placeholder = _normalize_database_url(
+            'postgresql://postgres.ref:[YOUR-PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:6543/postgres'
+        )
+        self.assertIn('[YOUR-PASSWORD]', err_placeholder)
 
         # 3. On Vercel without DATABASE_URL (IS_EPHEMERAL_DB=True), writes refuse temporary /tmp storage (503)
         self.login_admin()

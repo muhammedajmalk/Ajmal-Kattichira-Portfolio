@@ -159,30 +159,68 @@ _ALLOWED_LIBPQ_OPTIONS = {
     'options',
 }
 
+def _normalize_database_url(raw_url: str) -> tuple[str, str]:
+    """
+    Normalizes a PostgreSQL DATABASE_URL safely before parsing:
+      - Strips surrounding quotes/whitespace and accidental 'DATABASE_URL=' or 'psql ' prefixes
+      - Detects literal '[YOUR-PASSWORD]' placeholder
+      - Percent-encodes unescaped special characters (@, #, ?, :, /, [, ], %) in the password
+        using rsplit('@', 1) so passwords containing '@' or '#' never trigger ParseError.
+    Returns (normalized_url, error_message_without_secrets).
+    """
+    import urllib.parse
+
+    cleaned = (raw_url or '').strip().strip('"').strip("'")
+    if not cleaned:
+        return '', ''
+
+    # Strip accidental copy-paste prefixes like "DATABASE_URL=..." or "psql '...'"
+    for prefix in ('DATABASE_URL=', 'SUPABASE_DB_URL=', 'POSTGRES_URL=', 'POSTGRES_PRISMA_URL='):
+        if cleaned.upper().startswith(prefix):
+            cleaned = cleaned[len(prefix):].strip().strip('"').strip("'")
+    if cleaned.lower().startswith('psql '):
+        cleaned = cleaned[5:].strip().strip('"').strip("'")
+
+    if '[your-password]' in cleaned.lower():
+        return '', 'DATABASE_URL still contains the literal [YOUR-PASSWORD] placeholder. Replace it with your real Supabase database password.'
+
+    if '://' not in cleaned:
+        return '', 'DATABASE_URL is missing a scheme (must start with postgresql:// or postgres://).'
+
+    scheme, rest = cleaned.split('://', 1)
+    if scheme.lower() not in ('postgres', 'postgresql', 'postgis'):
+        return '', f'DATABASE_URL has unsupported scheme "{scheme}" (expected postgresql:// or postgres://).'
+
+    if '@' not in rest:
+        return '', 'DATABASE_URL is missing "@" separating credentials from host.'
+
+    userinfo, host_and_path = rest.rsplit('@', 1)
+    if not host_and_path or '/' not in host_and_path:
+        # Append default /postgres DB name if omitted
+        if '?' in host_and_path:
+            h_part, q_part = host_and_path.split('?', 1)
+            host_and_path = f'{h_part}/postgres?{q_part}'
+        else:
+            host_and_path = f'{host_and_path}/postgres'
+
+    if ':' in userinfo:
+        user_part, pass_part = userinfo.split(':', 1)
+        # Keep already-encoded escapes intact by unquoting once before quoting safely
+        safe_user = urllib.parse.quote(urllib.parse.unquote(user_part), safe='.')
+        safe_pass = urllib.parse.quote(urllib.parse.unquote(pass_part), safe='')
+        safe_userinfo = f'{safe_user}:{safe_pass}'
+    else:
+        safe_userinfo = urllib.parse.quote(urllib.parse.unquote(userinfo), safe='.')
+
+    return f'{scheme.lower()}://{safe_userinfo}@{host_and_path}', ''
+
+
 IS_EPHEMERAL_DB = False
 DATABASE_CONFIG_ERROR = ''
 if DATABASE_URL:
-    try:
-        _lower_db = DATABASE_URL.lower()
-        _is_local_pg = any(h in _lower_db for h in ('@localhost', '@127.0.0.1'))
-        _ssl_required = (not _is_local_pg) and ('sslmode=disable' not in _lower_db)
-        _pg_config = dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=0 if IS_VERCEL else 60,
-            ssl_require=_ssl_required,
-        )
-        _raw_opts = dict(_pg_config.get('OPTIONS') or {})
-        _clean_opts = {k: v for k, v in _raw_opts.items() if k in _ALLOWED_LIBPQ_OPTIONS}
-        if _ssl_required:
-            _clean_opts.setdefault('sslmode', 'require')
-        _clean_opts.setdefault('connect_timeout', 10)
-        _pg_config['OPTIONS'] = _clean_opts
-        # Required for Supabase PgBouncer transaction pooler (port 6543) & serverless stability
-        _pg_config['DISABLE_SERVER_SIDE_CURSORS'] = True
-        _pg_config['CONN_HEALTH_CHECKS'] = True
-        DATABASES = {'default': _pg_config}
-    except Exception as _db_exc:
-        DATABASE_CONFIG_ERROR = f'{type(_db_exc).__name__}: Invalid DATABASE_URL format'
+    _norm_url, _norm_err = _normalize_database_url(DATABASE_URL)
+    if _norm_err:
+        DATABASE_CONFIG_ERROR = _norm_err
         IS_EPHEMERAL_DB = True
         DATABASES = {
             'default': {
@@ -190,6 +228,35 @@ if DATABASE_URL:
                 'NAME': Path('/tmp/portfolio.sqlite3') if IS_VERCEL else (BASE_DIR / 'db.sqlite3'),
             }
         }
+    else:
+        try:
+            _lower_db = _norm_url.lower()
+            _is_local_pg = any(h in _lower_db for h in ('@localhost', '@127.0.0.1'))
+            _ssl_required = (not _is_local_pg) and ('sslmode=disable' not in _lower_db)
+            _pg_config = dj_database_url.parse(
+                _norm_url,
+                conn_max_age=0 if IS_VERCEL else 60,
+                ssl_require=_ssl_required,
+            )
+            _raw_opts = dict(_pg_config.get('OPTIONS') or {})
+            _clean_opts = {k: v for k, v in _raw_opts.items() if k in _ALLOWED_LIBPQ_OPTIONS}
+            if _ssl_required:
+                _clean_opts.setdefault('sslmode', 'require')
+            _clean_opts.setdefault('connect_timeout', 10)
+            _pg_config['OPTIONS'] = _clean_opts
+            # Required for Supabase PgBouncer transaction pooler (port 6543) & serverless stability
+            _pg_config['DISABLE_SERVER_SIDE_CURSORS'] = True
+            _pg_config['CONN_HEALTH_CHECKS'] = True
+            DATABASES = {'default': _pg_config}
+        except Exception as _db_exc:
+            DATABASE_CONFIG_ERROR = f'{type(_db_exc).__name__}: Unable to parse host/port in DATABASE_URL'
+            IS_EPHEMERAL_DB = True
+            DATABASES = {
+                'default': {
+                    'ENGINE': 'django.db.backends.sqlite3',
+                    'NAME': Path('/tmp/portfolio.sqlite3') if IS_VERCEL else (BASE_DIR / 'db.sqlite3'),
+                }
+            }
 elif IS_VERCEL:
     IS_EPHEMERAL_DB = True
     DATABASES = {
