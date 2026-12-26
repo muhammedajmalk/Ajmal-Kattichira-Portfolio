@@ -670,3 +670,96 @@ class PortfolioBackendAPITests(TestCase):
 
         gal_with_gsc = self.public_client.get('/posters/').content.decode('utf-8')
         self.assertIn('name="google-site-verification" content="realGscToken_987"', gal_with_gsc)
+
+    def test_django_native_blob_upload_endpoint_works_on_localhost_and_prod(self):
+        import json
+
+        fake_rw_token = 'vercel_blob_rw_storeTest123_supersecretpayloadkey999'
+
+        # 1. Even with IS_VERCEL=False (localhost:8001), setting BLOB_READ_WRITE_TOKEN activates direct vercel_blob mode
+        self.login_admin()
+        with override_settings(
+            IS_VERCEL=False,
+            BLOB_READ_WRITE_TOKEN=fake_rw_token,
+            MAX_BLOB_UPLOAD_MB=50,
+            MAX_BLOB_UPLOAD_BYTES=50 * 1024 * 1024,
+        ):
+            auth_res = self.client.post('/api/admin/blob-upload-auth/', {'folder': 'graphic_gallery'}, format='json')
+            self.assertEqual(auth_res.status_code, 200)
+            auth_data = auth_res.json()
+            self.assertEqual(auth_data['mode'], 'vercel_blob')
+            self.assertEqual(auth_data['handle_upload_url'], '/api/blob-upload')
+            grant = auth_data['grant_token']
+            self.assertNotIn(fake_rw_token, json.dumps(auth_data))
+
+            # Unauthenticated /api/blob-upload rejected (401)
+            unauth = self.public_client.post(
+                '/api/blob-upload',
+                {
+                    'type': 'blob.generate-client-token',
+                    'payload': {
+                        'pathname': 'uploads/graphic_designs/gallery/poster-large.png',
+                        'multipart': True,
+                        'clientPayload': json.dumps({'fileSize': 8 * 1024 * 1024, 'contentType': 'image/png'}),
+                    },
+                },
+                format='json',
+            )
+            self.assertEqual(unauth.status_code, 401)
+
+            # Authenticated via grant header generates a valid vercel_blob_client_<storeId>_... token for >4.5 MB poster
+            ok_tok = self.public_client.post(
+                '/api/blob-upload',
+                {
+                    'type': 'blob.generate-client-token',
+                    'payload': {
+                        'pathname': 'uploads/graphic_designs/gallery/poster-8mb.png',
+                        'multipart': True,
+                        'clientPayload': json.dumps({'fileSize': 8 * 1024 * 1024, 'contentType': 'image/png'}),
+                    },
+                },
+                format='json',
+                HTTP_X_ADMIN_UPLOAD_GRANT=grant,
+            )
+            self.assertEqual(ok_tok.status_code, 200)
+            tok_data = ok_tok.json()
+            self.assertEqual(tok_data['type'], 'blob.generate-client-token')
+            self.assertTrue(tok_data['clientToken'].startswith('vercel_blob_client_storeTest123_'))
+            self.assertNotIn(fake_rw_token, json.dumps(tok_data))
+
+            # Path traversal and >50 MB rejected (400)
+            bad_path = self.public_client.post(
+                '/api/blob-upload',
+                {
+                    'type': 'blob.generate-client-token',
+                    'payload': {
+                        'pathname': 'uploads/graphic_designs/gallery/../escape.png',
+                        'multipart': False,
+                        'clientPayload': None,
+                    },
+                },
+                format='json',
+                HTTP_X_ADMIN_UPLOAD_GRANT=grant,
+            )
+            self.assertEqual(bad_path.status_code, 400)
+
+            too_big = self.public_client.post(
+                '/api/blob-upload',
+                {
+                    'type': 'blob.generate-client-token',
+                    'payload': {
+                        'pathname': 'uploads/graphic_designs/gallery/huge.png',
+                        'multipart': True,
+                        'clientPayload': json.dumps({'fileSize': 60 * 1024 * 1024, 'contentType': 'image/png'}),
+                    },
+                },
+                format='json',
+                HTTP_X_ADMIN_UPLOAD_GRANT=grant,
+            )
+            self.assertEqual(too_big.status_code, 400)
+
+        # 2. On Vercel without BLOB_READ_WRITE_TOKEN, reports misconfigured instead of 413-prone proxy
+        with override_settings(IS_VERCEL=True, BLOB_READ_WRITE_TOKEN=''):
+            misc = self.client.post('/api/admin/blob-upload-auth/', {'folder': 'graphic_gallery'}, format='json')
+            self.assertEqual(misc.status_code, 200)
+            self.assertEqual(misc.json()['mode'], 'misconfigured')

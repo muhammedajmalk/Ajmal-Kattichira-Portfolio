@@ -26,6 +26,7 @@ def load_env_file(env_path: Path) -> None:
         os.environ.setdefault(key, value)
 
 
+load_env_file(BASE_DIR / '.env.local')
 load_env_file(BASE_DIR / '.env')
 
 
@@ -214,13 +215,13 @@ MEDIA_STORAGE_PROVIDER = (
     else ('vercel_blob' if HAS_BLOB_STORAGE else 'local')
 )
 
-MAX_UPLOAD_SIZE_MB = max(1, min(int(os.environ.get('MAX_UPLOAD_SIZE_MB', '25')), 100))
+MAX_UPLOAD_SIZE_MB = max(1, min(int(os.environ.get('MAX_UPLOAD_SIZE_MB', '50')), 100))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 MAX_BLOB_UPLOAD_MB = max(1, min(int(os.environ.get('MAX_BLOB_UPLOAD_MB', '50')), 100))
 MAX_BLOB_UPLOAD_BYTES = MAX_BLOB_UPLOAD_MB * 1024 * 1024
 FORCE_VERCEL_BLOB_CLIENT_UPLOAD = env_bool('FORCE_VERCEL_BLOB_CLIENT_UPLOAD', default=False)
-DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_UPLOAD_SIZE_BYTES * 5
-FILE_UPLOAD_MAX_MEMORY_SIZE = MAX_UPLOAD_SIZE_BYTES
+DATA_UPLOAD_MAX_MEMORY_SIZE = max(MAX_UPLOAD_SIZE_BYTES, MAX_BLOB_UPLOAD_BYTES) * 2
+FILE_UPLOAD_MAX_MEMORY_SIZE = max(MAX_UPLOAD_SIZE_BYTES, MAX_BLOB_UPLOAD_BYTES)
 
 ADMIN_SESSION_COOKIE_NAME = 'ajmal_admin_session'
 ADMIN_SESSION_HOURS = int(os.environ.get('ADMIN_SESSION_HOURS', '24'))

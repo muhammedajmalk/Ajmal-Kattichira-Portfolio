@@ -26,7 +26,7 @@
     '.webp': 'image/webp',
     '.avif': 'image/avif',
   };
-  const MULTIPART_THRESHOLD_BYTES = 4 * 1024 * 1024;
+  const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
   const DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
   let queueSeq = 0;
 
@@ -257,6 +257,14 @@
           resolve(data);
           return;
         }
+        if (xhr.status === 413) {
+          reject(
+            new Error(
+              'HTTP 413 Request Entity Too Large: Server-proxied uploads are limited to 4.5 MB on Vercel. Configure BLOB_READ_WRITE_TOKEN on the server so posters upload directly from your browser to Vercel Blob.'
+            )
+          );
+          return;
+        }
         const msg =
           data.detail ||
           data.error ||
@@ -283,6 +291,13 @@
       throw new Error(validationErr);
     }
 
+    if (auth.mode === 'misconfigured') {
+      throw new Error(
+        auth.detail ||
+          'Direct Vercel Blob uploads require BLOB_READ_WRITE_TOKEN configured on the server.'
+      );
+    }
+
     if (auth.mode !== 'vercel_blob') {
       return { mode: 'local_direct', auth };
     }
@@ -298,29 +313,40 @@
     const stemSource = seoFilenameBase ? `${seoFilenameBase}${ext}` : file.name;
     const pathname = `${folderPrefix}/${sanitizeBlobStem(stemSource)}${ext}`;
 
-    const blob = await blobSdk.upload(pathname, file, {
-      access: 'public',
-      handleUploadUrl: auth.handle_upload_url || '/api/blob-upload',
-      contentType: mime,
-      multipart: file.size > MULTIPART_THRESHOLD_BYTES,
-      headers: auth.grant_token ? { 'X-Admin-Upload-Grant': auth.grant_token } : undefined,
-      clientPayload: JSON.stringify({
-        folder,
-        fileSize: file.size,
+    let blob;
+    try {
+      blob = await blobSdk.upload(pathname, file, {
+        access: 'public',
+        handleUploadUrl: auth.handle_upload_url || '/api/blob-upload',
         contentType: mime,
-        originalName: file.name,
-        width,
-        height,
-      }),
-      onUploadProgress: (progressEvt) => {
-        if (typeof onProgress === 'function' && progressEvt) {
-          const pct = Number.isFinite(progressEvt.percentage)
-            ? Math.min(99, Math.round(progressEvt.percentage))
-            : 0;
-          onProgress(pct);
-        }
-      },
-    });
+        multipart: file.size >= MULTIPART_THRESHOLD_BYTES,
+        headers: auth.grant_token ? { 'X-Admin-Upload-Grant': auth.grant_token } : undefined,
+        clientPayload: JSON.stringify({
+          folder,
+          fileSize: file.size,
+          contentType: mime,
+          originalName: file.name,
+          width,
+          height,
+        }),
+        onUploadProgress: (progressEvt) => {
+          if (typeof onProgress === 'function' && progressEvt) {
+            const pct = Number.isFinite(progressEvt.percentage)
+              ? Math.min(99, Math.round(progressEvt.percentage))
+              : 0;
+            onProgress(pct);
+          }
+        },
+      });
+    } catch (sdkErr) {
+      const rawMsg = sdkErr?.message || String(sdkErr);
+      if (/retrieve the client token/i.test(rawMsg)) {
+        throw new Error(
+          'Unable to obtain a Vercel Blob upload token from /api/blob-upload. Check your Admin login session and server BLOB_READ_WRITE_TOKEN.'
+        );
+      }
+      throw new Error(rawMsg);
+    }
 
     if (typeof onProgress === 'function') onProgress(100);
     return {
@@ -1188,6 +1214,17 @@
     if (invalidCount) parts.push(`${invalidCount} invalid`);
     summary.textContent = parts.join(' • ');
 
+    const modeBadge = document.getElementById('poster-storage-mode-badge');
+    if (modeBadge && state.uploadConfig) {
+      if (state.uploadConfig.mode === 'vercel_blob') {
+        modeBadge.textContent = `Direct Vercel Blob (up to ${state.uploadConfig.max_file_size_mb || 50} MB)`;
+      } else if (state.uploadConfig.mode === 'misconfigured') {
+        modeBadge.textContent = 'Vercel Blob Token Missing';
+      } else {
+        modeBadge.textContent = `Local Storage (up to ${state.uploadConfig.max_file_size_mb || 50} MB)`;
+      }
+    }
+
     startBtn.disabled = state.isUploadingPosters || readyCount === 0;
     startBtn.innerHTML = state.isUploadingPosters
       ? '<i class="fa-solid fa-spinner fa-spin"></i> Uploading...'
@@ -1241,6 +1278,10 @@
             <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoCategory" list="poster-category-options" value="${escapeHtml(item.seoCategory || '')}" placeholder="Category (default: Poster Design)" ${disabledSeo ? 'disabled' : ''}>
             <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoAlt" value="${escapeHtml(item.seoAlt || '')}" placeholder="Image Alt Text (auto-generated if blank)" ${disabledSeo ? 'disabled' : ''}>
             <input type="text" class="queue-seo-input js-q-seo" data-uid="${escapeHtml(item.uid)}" data-field="seoDescription" value="${escapeHtml(item.seoDescription || '')}" placeholder="SEO Description (auto-generated if blank)" ${disabledSeo ? 'disabled' : ''}>
+            <label class="switch-label" style="font-size:0.74rem; color:var(--navbar); margin-top:0.15rem;">
+              <input type="checkbox" class="js-q-vis" data-uid="${escapeHtml(item.uid)}" ${item.isPublished !== false ? 'checked' : ''} ${disabledSeo ? 'disabled' : ''}>
+              <span>Publish visible on portfolio</span>
+            </label>
           </div>
           <div class="upload-queue-footer">
             <div>
@@ -1265,6 +1306,12 @@
       inp.addEventListener('input', () => {
         const entry = state.posterQueue.find((i) => i.uid === inp.dataset.uid);
         if (entry) entry[inp.dataset.field] = inp.value;
+      })
+    );
+    grid.querySelectorAll('.js-q-vis').forEach((chk) =>
+      chk.addEventListener('change', () => {
+        const entry = state.posterQueue.find((i) => i.uid === chk.dataset.uid);
+        if (entry) entry.isPublished = chk.checked;
       })
     );
     grid.querySelectorAll('.js-queue-remove').forEach((btn) =>
@@ -1326,6 +1373,7 @@
         seoCategory: defaultCat,
         seoAlt: '',
         seoDescription: '',
+        isPublished: true,
         status: validationErr ? 'invalid' : 'ready',
         progress: 0,
         error: validationErr || '',
@@ -1401,14 +1449,14 @@
             size_bytes: uploadFile.size,
             width: item.width,
             height: item.height,
-            is_published: true,
+            is_published: item.isPublished !== false,
           }),
         });
       } else {
         // Local development fallback (single-file XHR with live upload progress & SEO fields)
         const formData = new FormData();
         formData.append('images', uploadFile);
-        formData.append('is_published', 'true');
+        formData.append('is_published', item.isPublished !== false ? 'true' : 'false');
         if (seoTitle) formData.append('title', seoTitle);
         if (seoCategory) formData.append('category', seoCategory);
         if (seoAlt) formData.append('alt_text', seoAlt);

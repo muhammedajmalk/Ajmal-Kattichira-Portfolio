@@ -128,6 +128,124 @@ def create_upload_grant_token(
     return f'{payload_b64}.{sig_hex}'
 
 
+def verify_upload_grant_token(token: str) -> dict | None:
+    """Verifies an HMAC-SHA256 upload grant token issued by create_upload_grant_token()."""
+    if not token or not isinstance(token, str):
+        return None
+    parts = token.strip().split('.')
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None
+    payload_b64, provided_sig = parts
+    if not re.match(r'^[a-fA-F0-9]{64}$', provided_sig):
+        return None
+    expected_sig = hmac.new(
+        settings.SECRET_KEY.encode('utf-8'),
+        payload_b64.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(provided_sig.lower(), expected_sig.lower()):
+        return None
+    try:
+        padded = payload_b64 + '=' * ((4 - len(payload_b64) % 4) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode('ascii')).decode('utf-8'))
+    except Exception:
+        return None
+    if not isinstance(payload, dict) or payload.get('scope') != 'vercel_blob_upload':
+        return None
+    if not payload.get('admin_id') or not payload.get('username'):
+        return None
+    exp = payload.get('exp')
+    if not isinstance(exp, (int, float)) or exp <= time.time():
+        return None
+    return payload
+
+
+def validate_blob_upload_pathname(pathname: str, allowed_folders: list[str] | tuple[str, ...] | None = None) -> tuple[str, str]:
+    """
+    Validates a client-requested Vercel Blob upload pathname.
+    Rejects traversal, disallowed folders, unsafe chars, and non-image extensions.
+    Returns (folder_key, clean_pathname).
+    """
+    clean = str(pathname or '').strip()
+    if (
+        not clean
+        or clean.startswith('/')
+        or '..' in clean
+        or '\\' in clean
+        or '\x00' in clean
+        or not re.match(r'^[a-zA-Z0-9._/-]+$', clean)
+    ):
+        raise ValidationError('Invalid upload path.')
+
+    matched_folder = None
+    rel_filename = ''
+    for folder_key, rel_dir in UPLOAD_FOLDERS.items():
+        prefix = f'{rel_dir}/'
+        if clean.startswith(prefix):
+            matched_folder = folder_key
+            rel_filename = clean[len(prefix):]
+            break
+
+    if not matched_folder:
+        raise ValidationError('Upload path is outside permitted portfolio upload folders.')
+    if allowed_folders and matched_folder not in allowed_folders:
+        raise ValidationError(f'Upload token is not authorized for folder "{matched_folder}".')
+    if not rel_filename or '/' in rel_filename or rel_filename.startswith('.'):
+        raise ValidationError('Upload filename must be a single safe file inside the target folder.')
+
+    ext = Path(rel_filename).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ValidationError(
+            f'Unsupported image format "{ext or "unknown"}". Allowed formats: JPG, JPEG, PNG, WebP, AVIF.'
+        )
+
+    return matched_folder, clean
+
+
+def generate_vercel_blob_client_token(
+    *,
+    pathname: str,
+    read_write_token: str,
+    allowed_content_types: list[str] | None = None,
+    maximum_size_in_bytes: int | None = None,
+    add_random_suffix: bool = True,
+    allow_overwrite: bool = False,
+    cache_control_max_age: int = 31536000,
+    valid_until_ms: int | None = None,
+) -> str:
+    """
+    Generates a scoped Vercel Blob client token compatible with `@vercel/blob/client` `upload()`.
+    Matches `@vercel/blob/client`'s `generateClientTokenFromReadWriteToken()` bit-for-bit.
+    Keeps BLOB_READ_WRITE_TOKEN strictly server-side.
+    """
+    token = str(read_write_token or '').strip()
+    parts = token.split('_')
+    store_id = parts[3] if len(parts) >= 4 else ''
+    if not store_id:
+        raise ValidationError('Invalid server BLOB_READ_WRITE_TOKEN format.')
+
+    valid_until = int(valid_until_ms if valid_until_ms is not None else (time.time() + 600) * 1000)
+    payload_obj = {
+        'allowedContentTypes': list(allowed_content_types or ALLOWED_MIME_TYPES),
+        'maximumSizeInBytes': int(maximum_size_in_bytes or getattr(settings, 'MAX_BLOB_UPLOAD_BYTES', 50 * 1024 * 1024)),
+        'addRandomSuffix': bool(add_random_suffix),
+        'allowOverwrite': bool(allow_overwrite),
+        'cacheControlMaxAge': int(cache_control_max_age),
+        'pathname': pathname,
+        'validUntil': valid_until,
+    }
+    payload_b64 = base64.b64encode(
+        json.dumps(payload_obj, separators=(',', ':')).encode('utf-8')
+    ).decode('ascii')
+    secured_key = hmac.new(
+        token.encode('utf-8'),
+        payload_b64.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+    wrapped = base64.b64encode(f'{secured_key}.{payload_b64}'.encode('utf-8')).decode('ascii')
+    return f'vercel_blob_client_{store_id}_{wrapped}'
+
+
 def validate_registered_blob_url(
     image_url: str,
     allowed_folders: list[str] | tuple[str, ...] | None = None,

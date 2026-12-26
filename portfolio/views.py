@@ -46,11 +46,14 @@ from .validators import (
     UPLOAD_FOLDERS,
     create_upload_grant_token,
     delete_uploaded_image,
+    generate_vercel_blob_client_token,
     is_cloud_media_url,
     list_supabase_storage_files,
     list_uploaded_blobs,
     save_uploaded_image,
+    validate_blob_upload_pathname,
     validate_registered_blob_url,
+    verify_upload_grant_token,
 )
 
 
@@ -786,6 +789,9 @@ class AdminBlobUploadAuthView(APIView):
     """
     Returns client-upload configuration and a short-lived HMAC-signed upload grant
     for authenticated admins. Never exposes BLOB_READ_WRITE_TOKEN to the browser.
+
+    Direct Vercel Blob client upload is enabled automatically on BOTH localhost and
+    Vercel production whenever BLOB_READ_WRITE_TOKEN is configured on the server.
     """
 
     permission_classes = [IsPortfolioAdmin]
@@ -798,11 +804,8 @@ class AdminBlobUploadAuthView(APIView):
         allowed_folders = [requested_folder] if requested_folder else list(UPLOAD_FOLDERS.keys())
         has_blob_token = bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip())
         is_vercel = bool(getattr(settings, 'IS_VERCEL', False))
-        force_blob_client = bool(getattr(settings, 'FORCE_VERCEL_BLOB_CLIENT_UPLOAD', False))
 
-        use_vercel_blob = has_blob_token and (is_vercel or force_blob_client)
-
-        if use_vercel_blob:
+        if has_blob_token:
             max_bytes = getattr(settings, 'MAX_BLOB_UPLOAD_BYTES', 50 * 1024 * 1024)
             max_mb = getattr(settings, 'MAX_BLOB_UPLOAD_MB', 50)
             grant_token = create_upload_grant_token(
@@ -825,8 +828,28 @@ class AdminBlobUploadAuthView(APIView):
                 status=status.HTTP_200_OK,
             )
 
-        max_bytes = getattr(settings, 'MAX_UPLOAD_SIZE_BYTES', 25 * 1024 * 1024)
-        max_mb = getattr(settings, 'MAX_UPLOAD_SIZE_MB', 25)
+        if is_vercel:
+            return Response(
+                {
+                    'mode': 'misconfigured',
+                    'detail': (
+                        'Direct Vercel Blob uploads require BLOB_READ_WRITE_TOKEN in Vercel '
+                        'Project Environment Variables. Server-proxied uploads over 4.5 MB are '
+                        'blocked by Vercel with HTTP 413.'
+                    ),
+                    'handle_upload_url': None,
+                    'grant_token': None,
+                    'max_file_size_bytes': 4 * 1024 * 1024,
+                    'max_file_size_mb': 4,
+                    'allowed_mime_types': ALLOWED_MIME_TYPES,
+                    'allowed_extensions': sorted(ALLOWED_EXTENSIONS),
+                    'folders': UPLOAD_FOLDERS,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        max_bytes = getattr(settings, 'MAX_UPLOAD_SIZE_BYTES', 50 * 1024 * 1024)
+        max_mb = getattr(settings, 'MAX_UPLOAD_SIZE_MB', 50)
         return Response(
             {
                 'mode': 'local_direct',
@@ -837,6 +860,119 @@ class AdminBlobUploadAuthView(APIView):
                 'allowed_mime_types': ALLOWED_MIME_TYPES,
                 'allowed_extensions': sorted(ALLOWED_EXTENSIONS),
                 'folders': UPLOAD_FOLDERS,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class BlobClientUploadView(APIView):
+    """
+    Django-native `@vercel/blob/client` `handleUpload` endpoint at `/api/blob-upload`.
+    Enables real Direct Browser -> Vercel Blob client uploads on localhost:8001 as well
+    as acting as a parity implementation alongside `api/blob-upload.mjs` on Vercel.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        body = request.data if isinstance(request.data, dict) else {}
+        event_type = body.get('type')
+        if not event_type:
+            return Response(
+                {'error': 'Missing Vercel Blob handleUpload event type.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        blob_token = getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip()
+        if not blob_token:
+            return Response(
+                {'error': 'Vercel Blob storage is not configured on the server (missing BLOB_READ_WRITE_TOKEN).'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        if event_type == 'blob.upload-completed':
+            # DB records are registered by authenticated Admin UI immediately upon upload completion.
+            return Response({'type': event_type, 'response': 'ok'}, status=status.HTTP_200_OK)
+
+        if event_type != 'blob.generate-client-token':
+            return Response({'error': 'Invalid Vercel Blob upload event type.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 1. Authenticate admin via HMAC grant header OR active AdminSession cookie/Bearer
+        grant_header = request.headers.get('X-Admin-Upload-Grant', '').strip()
+        grant_payload = verify_upload_grant_token(grant_header) if grant_header else None
+        if grant_payload:
+            allowed_folders = grant_payload.get('allowed_folders') or list(UPLOAD_FOLDERS.keys())
+            grant_max = grant_payload.get('max_bytes')
+        elif is_admin_request(request):
+            allowed_folders = list(UPLOAD_FOLDERS.keys())
+            grant_max = None
+        else:
+            return Response(
+                {'error': 'Admin authentication required to upload portfolio media.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        payload = body.get('payload') or {}
+        pathname = payload.get('pathname', '')
+        raw_client_payload = payload.get('clientPayload')
+
+        try:
+            _, clean_pathname = validate_blob_upload_pathname(pathname, allowed_folders=allowed_folders)
+        except ValidationError as exc:
+            msg = exc.detail[0] if isinstance(exc.detail, list) else str(exc.detail)
+            return Response({'error': str(msg)}, status=status.HTTP_400_BAD_REQUEST)
+
+        max_bytes = getattr(settings, 'MAX_BLOB_UPLOAD_BYTES', 50 * 1024 * 1024)
+        if isinstance(grant_max, (int, float)) and grant_max > 0:
+            max_bytes = min(int(grant_max), max_bytes)
+
+        if raw_client_payload:
+            try:
+                import json as _json
+                meta = _json.loads(raw_client_payload) if isinstance(raw_client_payload, str) else raw_client_payload
+            except Exception:
+                return Response({'error': 'Invalid upload metadata payload.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if isinstance(meta, dict):
+                file_size = meta.get('fileSize')
+                if file_size is not None:
+                    try:
+                        size_int = int(file_size)
+                    except (TypeError, ValueError):
+                        return Response({'error': 'Invalid file size metadata.'}, status=status.HTTP_400_BAD_REQUEST)
+                    if size_int <= 0:
+                        return Response({'error': 'File appears empty or invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+                    if size_int > max_bytes:
+                        limit_mb = round(max_bytes / (1024 * 1024), 1)
+                        return Response(
+                            {'error': f'File size exceeds the maximum allowed limit of {limit_mb} MB.'},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                ctype = meta.get('contentType')
+                if ctype and str(ctype).lower() not in ALLOWED_MIME_TYPES:
+                    return Response(
+                        {'error': f'Unsupported image MIME type "{ctype}". Allowed: JPEG, PNG, WebP, AVIF.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+        try:
+            client_token = generate_vercel_blob_client_token(
+                pathname=clean_pathname,
+                read_write_token=blob_token,
+                allowed_content_types=ALLOWED_MIME_TYPES,
+                maximum_size_in_bytes=max_bytes,
+                add_random_suffix=True,
+                allow_overwrite=False,
+                cache_control_max_age=31536000,
+            )
+        except ValidationError as exc:
+            msg = exc.detail[0] if isinstance(exc.detail, list) else str(exc.detail)
+            return Response({'error': str(msg)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                'type': 'blob.generate-client-token',
+                'clientToken': client_token,
             },
             status=status.HTTP_200_OK,
         )
