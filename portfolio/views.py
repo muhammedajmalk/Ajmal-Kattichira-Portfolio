@@ -203,7 +203,7 @@ def admin_panel_view(request, subpath=''):
 
 
 def admin_asset_view(request, filename: str):
-    if filename not in ('admin.css', 'admin.js', 'vercel-blob-client.js'):
+    if filename not in ('admin.css', 'admin.js', 'vercel-blob-client.js', 'image-compressor.js'):
         raise Http404('Asset not found')
     return serve_file_from_base(f'admin_panel/{filename}')
 

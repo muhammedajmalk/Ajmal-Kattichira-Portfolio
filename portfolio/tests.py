@@ -429,9 +429,11 @@ class PortfolioBackendAPITests(TestCase):
         import json
         from unittest.mock import patch
 
-        # 1. Bundled @vercel/blob/client SDK is served from /admin-assets/
+        # 1. Bundled @vercel/blob/client SDK & client image compressor are served from /admin-assets/
         sdk_res = self.public_client.get('/admin-assets/vercel-blob-client.js')
         self.assertEqual(sdk_res.status_code, 200)
+        comp_res = self.public_client.get('/admin-assets/image-compressor.js')
+        self.assertEqual(comp_res.status_code, 200)
 
         # 2. Unauthenticated requests to upload auth & blob registration are rejected (401)
         self.assertEqual(self.public_client.post('/api/admin/blob-upload-auth/', {}, format='json').status_code, 401)

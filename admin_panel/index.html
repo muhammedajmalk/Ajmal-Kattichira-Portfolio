@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/admin-assets/admin.css?v=4">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=5">
 </head>
 <body>
 
@@ -352,7 +352,7 @@
             <input type="file" id="graphic-dropzone-input" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif" multiple>
             <div class="upload-hint">
               <i class="fa-solid fa-cloud-arrow-up"></i>
-              <span><strong>Direct Poster Upload:</strong> Click or drag &amp; drop JPG, PNG, WebP, or AVIF posters here (multiple files, up to 50 MB each — preserves original dimensions).</span>
+              <span><strong>Direct Poster Upload:</strong> Click or drag &amp; drop JPG, PNG, WebP, or AVIF posters here. Images over 1 MB are automatically compressed to crisp WebP (&le; 1 MB) while preserving original dimensions &amp; aspect ratio.</span>
             </div>
           </div>
 
@@ -392,9 +392,9 @@
                   <option value="Thumbnail Design"></option>
                 </datalist>
               </div>
-              <label class="switch-label poster-opt-toggle" title="Compresses very large PNG/JPEG files (> 2 MB) to crisp WebP while preserving exact aspect ratio and dimensions.">
+              <label class="switch-label poster-opt-toggle" title="Automatically compresses any poster larger than 1 MB to ~1 MB or less in WebP format using iterative quality adjustment, preserving original aspect ratio and sharp text/logo clarity.">
                 <input type="checkbox" id="poster-auto-optimize" checked>
-                <span>Optimize large images (&gt;2 MB) for fast web loading without cropping</span>
+                <span>Auto-compress images &gt; 1 MB to &le; 1 MB WebP (preserves clarity &amp; aspect ratio)</span>
               </label>
             </div>
 
@@ -761,6 +761,7 @@
   </div>
 
   <script src="/admin-assets/vercel-blob-client.js?v=1"></script>
-  <script src="/admin-assets/admin.js?v=4"></script>
+  <script src="/admin-assets/image-compressor.js?v=1"></script>
+  <script src="/admin-assets/admin.js?v=5"></script>
 </body>
 </html>

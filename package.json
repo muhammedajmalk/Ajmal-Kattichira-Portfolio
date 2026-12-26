@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build:blob-client": "esbuild scripts/blob-client-entry.mjs --bundle --format=iife --global-name=VercelBlobClient --platform=browser --target=es2020 --minify --outfile=admin_panel/vercel-blob-client.js",
-    "test:blob": "node --test scripts/test-blob-upload.mjs"
+    "test:blob": "node --test scripts/test-blob-upload.mjs scripts/test-image-compressor.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.3.1"

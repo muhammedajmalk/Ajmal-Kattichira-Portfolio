@@ -16,6 +16,7 @@
     uploadConfig: null,
     posterQueue: [],
     isUploadingPosters: false,
+    webThumbCompression: null,
   };
 
   const ALLOWED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
@@ -783,8 +784,10 @@
     document.getElementById('web-order').value = project ? project.display_order : state.websiteProjects.length + 1;
     document.getElementById('web-published').checked = project ? Boolean(project.is_published) : true;
     document.getElementById('web-thumbnail-file').value = '';
+    clearWebsiteThumbCompression();
 
     const preview = document.getElementById('web-thumbnail-preview');
+    preview.classList.remove('is-wide');
     if (project && project.thumbnail) {
       preview.innerHTML = `<img src="${escapeHtml(project.thumbnail)}" alt="Current thumbnail">`;
       preview.classList.remove('hidden');
@@ -795,13 +798,84 @@
     openModal('website-modal');
   }
 
-  document.getElementById('web-thumbnail-file').addEventListener('change', (e) => {
+  function clearWebsiteThumbCompression() {
+    if (state.webThumbCompression) {
+      if (state.webThumbCompression.originalUrl) URL.revokeObjectURL(state.webThumbCompression.originalUrl);
+      if (state.webThumbCompression.compressedUrl) URL.revokeObjectURL(state.webThumbCompression.compressedUrl);
+      state.webThumbCompression = null;
+    }
+  }
+
+  document.getElementById('web-thumbnail-file').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     const preview = document.getElementById('web-thumbnail-preview');
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    preview.innerHTML = `<img src="${url}" alt="Selected thumbnail preview">`;
+    clearWebsiteThumbCompression();
+    if (!file) {
+      preview.innerHTML = '';
+      preview.classList.add('hidden');
+      return;
+    }
+
+    const originalUrl = URL.createObjectURL(file);
+    const compressor = window.PortfolioImageCompressor;
+    preview.classList.add('is-wide');
     preview.classList.remove('hidden');
+
+    if (compressor && file.size > compressor.ONE_MB) {
+      preview.innerHTML = `
+        <div class="compression-stats-box">
+          <i class="fa-solid fa-spinner fa-spin"></i> Compressing thumbnail (${formatBytes(file.size)}) to &le; 1 MB WebP...
+        </div>`;
+      const result = await compressor.compressImageFile(file, {
+        seoFilenameBase: (document.getElementById('web-title')?.value || '').trim() || file.name,
+      });
+      const compressedUrl = result.compressed ? URL.createObjectURL(result.file) : null;
+      state.webThumbCompression = {
+        originalFile: file,
+        uploadFile: result.file || file,
+        originalUrl,
+        compressedUrl,
+        result,
+      };
+      if (result.compressed && compressedUrl) {
+        preview.innerHTML = `
+          <div class="compression-stats-box">
+            <div class="compression-stats-row">
+              <span>${formatBytes(result.originalSize)} &rarr; <strong>${formatBytes(result.compressedSize)}</strong></span>
+              <span class="compression-pill">-${result.savedPercent}% WebP</span>
+            </div>
+            <div>${result.width}&times;${result.height}px &bull; Quality ${Math.round((result.quality || 0.9) * 100)}%</div>
+          </div>
+          <div class="thumb-compare-grid">
+            <div class="thumb-compare-pane">
+              <div class="thumb-compare-label"><span>Original</span><span>${formatBytes(result.originalSize)}</span></div>
+              <img src="${originalUrl}" alt="Original thumbnail preview">
+            </div>
+            <div class="thumb-compare-pane">
+              <div class="thumb-compare-label"><span>Compressed</span><span>${formatBytes(result.compressedSize)}</span></div>
+              <img src="${compressedUrl}" alt="Compressed thumbnail preview">
+            </div>
+          </div>`;
+      } else {
+        const note = result.fallbackToOriginal
+          ? `Compression skipped (${escapeHtml(result.error)}) — original image preserved.`
+          : `Original image kept (${formatBytes(file.size)}).`;
+        preview.innerHTML = `
+          <div class="compression-stats-box ${result.fallbackToOriginal ? 'is-warn' : 'is-skipped'}">${note}</div>
+          <div class="single-preview" style="margin-top:0.5rem;"><img src="${originalUrl}" alt="Selected thumbnail preview"></div>`;
+      }
+    } else {
+      state.webThumbCompression = {
+        originalFile: file,
+        uploadFile: file,
+        originalUrl,
+        compressedUrl: null,
+        result: null,
+      };
+      preview.innerHTML = `
+        <div class="compression-stats-box is-skipped">Original kept (${formatBytes(file.size)} &le; 1 MB — no compression needed)</div>
+        <div class="single-preview" style="margin-top:0.5rem;"><img src="${originalUrl}" alt="Selected thumbnail preview"></div>`;
+    }
   });
 
   document.getElementById('website-form').addEventListener('submit', async (e) => {
@@ -820,12 +894,17 @@
     formData.append('display_order', document.getElementById('web-order').value || '0');
     formData.append('is_published', document.getElementById('web-published').checked ? 'true' : 'false');
 
-    const thumbFile = document.getElementById('web-thumbnail-file').files[0];
+    const rawThumbFile = document.getElementById('web-thumbnail-file').files[0];
+    const thumbFile =
+      state.webThumbCompression && state.webThumbCompression.originalFile === rawThumbFile
+        ? state.webThumbCompression.uploadFile
+        : rawThumbFile;
 
     try {
       if (thumbFile) {
         const directRes = await uploadFileToVercelBlob(thumbFile, {
           folder: 'website_projects',
+          seoFilenameBase: document.getElementById('web-title').value.trim() || thumbFile.name,
           onProgress: (pct) => {
             submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading Thumbnail (${pct}%)...`;
           },
@@ -844,6 +923,7 @@
         await apiFetch('/website-projects/', { method: 'POST', body: formData });
         showToast('Website project created successfully.');
       }
+      clearWebsiteThumbCompression();
       closeModal('website-modal');
       await loadWebsiteProjects();
       loadDashboard();
@@ -1093,57 +1173,39 @@
   }
 
   /**
-   * Optional non-destructive WebP optimization for oversized PNG/JPEG posters (> 2 MB).
-   * Preserves exact original aspect ratio & crisp visual quality; never crops; skips small/WebP/AVIF files.
+   * Intelligent high-quality image compression (> 1 MB -> <= 1 MB WebP) powered by
+   * PortfolioImageCompressor. Preserves original file safely on error or when <= 1 MB.
    */
-  async function maybeOptimizePosterFile(file, seoTitle) {
+  async function compressPosterWithEngine(file, seoTitle) {
+    const compressor = window.PortfolioImageCompressor;
     const autoOptEl = document.getElementById('poster-auto-optimize');
-    const shouldOptimize = autoOptEl ? autoOptEl.checked : false;
-    const ext = getFileExtension(file.name);
-    const TWO_MB = 2 * 1024 * 1024;
-    const descriptiveStem = sanitizeBlobStem(seoTitle || file.name);
-
-    if (!shouldOptimize || file.size <= TWO_MB || !['.png', '.jpg', '.jpeg'].includes(ext)) {
-      return file;
+    const enabled = autoOptEl ? autoOptEl.checked : true;
+    if (!compressor || !enabled) {
+      return {
+        compressed: false,
+        skippedReason: 'disabled',
+        fallbackToOriginal: false,
+        file,
+        originalFile: file,
+        originalSize: file.size,
+        compressedSize: file.size,
+        savedBytes: 0,
+        savedPercent: 0,
+        originalWidth: null,
+        originalHeight: null,
+        width: null,
+        height: null,
+        quality: null,
+        format: file.type || '',
+        error: '',
+      };
     }
-
-    try {
-      const bitmapUrl = URL.createObjectURL(file);
-      const img = await new Promise((resolve, reject) => {
-        const elImg = new Image();
-        elImg.onload = () => resolve(elImg);
-        elImg.onerror = reject;
-        elImg.src = bitmapUrl;
-      });
-      URL.revokeObjectURL(bitmapUrl);
-
-      // Keep exact original aspect ratio; cap only ultra-huge print dimensions > 3200px longest side
-      const MAX_EDGE = 3200;
-      let targetW = img.naturalWidth;
-      let targetH = img.naturalHeight;
-      if (Math.max(targetW, targetH) > MAX_EDGE) {
-        const scale = MAX_EDGE / Math.max(targetW, targetH);
-        targetW = Math.round(targetW * scale);
-        targetH = Math.round(targetH * scale);
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-
-      const webpBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9));
-      if (webpBlob && webpBlob.size > 0 && webpBlob.size < file.size * 0.92) {
-        return new File([webpBlob], `${descriptiveStem}.webp`, {
-          type: 'image/webp',
-          lastModified: file.lastModified,
-        });
-      }
-    } catch {
-      // Fall back safely to the original unmodified file
-    }
-    return file;
+    return compressor.compressImageFile(file, {
+      thresholdBytes: compressor.ONE_MB,
+      targetBytes: compressor.DEFAULT_SAFE_TARGET_BYTES,
+      preferredMime: 'image/webp',
+      seoFilenameBase: seoTitle || humanizePosterFilename(file.name),
+    });
   }
 
   // --- Poster Upload Queue (Preview Before Upload, Direct Blob Progress & Retry) ---
@@ -1202,12 +1264,19 @@
 
     panel.classList.remove('hidden');
     const readyCount = state.posterQueue.filter((i) => i.status === 'ready').length;
+    const compressingCount = state.posterQueue.filter((i) => i.status === 'compressing').length;
     const failedCount = state.posterQueue.filter((i) => i.status === 'failed').length;
     const doneCount = state.posterQueue.filter((i) => i.status === 'done').length;
     const invalidCount = state.posterQueue.filter((i) => i.status === 'invalid').length;
-    const totalSize = state.posterQueue.reduce((sum, i) => sum + (i.file?.size || 0), 0);
+    const totalOrigSize = state.posterQueue.reduce((sum, i) => sum + (i.originalSize || i.file?.size || 0), 0);
+    const totalUploadSize = state.posterQueue.reduce((sum, i) => sum + ((i.uploadFile || i.file)?.size || 0), 0);
 
-    const parts = [`${state.posterQueue.length} file${state.posterQueue.length === 1 ? '' : 's'} (${formatBytes(totalSize)})`];
+    const sizeSummary =
+      totalUploadSize < totalOrigSize
+        ? `${formatBytes(totalOrigSize)} → ${formatBytes(totalUploadSize)}`
+        : formatBytes(totalOrigSize);
+    const parts = [`${state.posterQueue.length} file${state.posterQueue.length === 1 ? '' : 's'} (${sizeSummary})`];
+    if (compressingCount) parts.push(`${compressingCount} compressing`);
     if (readyCount) parts.push(`${readyCount} ready`);
     if (doneCount) parts.push(`${doneCount} uploaded`);
     if (failedCount) parts.push(`${failedCount} failed`);
@@ -1225,16 +1294,19 @@
       }
     }
 
-    startBtn.disabled = state.isUploadingPosters || readyCount === 0;
+    startBtn.disabled = state.isUploadingPosters || compressingCount > 0 || readyCount === 0;
     startBtn.innerHTML = state.isUploadingPosters
       ? '<i class="fa-solid fa-spinner fa-spin"></i> Uploading...'
-      : `<i class="fa-solid fa-cloud-arrow-up"></i> Upload ${readyCount || ''} Poster${readyCount === 1 ? '' : 's'}`;
+      : compressingCount > 0
+        ? '<i class="fa-solid fa-spinner fa-spin"></i> Compressing...'
+        : `<i class="fa-solid fa-cloud-arrow-up"></i> Upload ${readyCount || ''} Poster${readyCount === 1 ? '' : 's'}`;
 
     retryAllBtn.classList.toggle('hidden', failedCount === 0);
-    retryAllBtn.disabled = state.isUploadingPosters;
-    clearBtn.disabled = state.isUploadingPosters;
+    retryAllBtn.disabled = state.isUploadingPosters || compressingCount > 0;
+    clearBtn.disabled = state.isUploadingPosters || compressingCount > 0;
 
     const statusMeta = {
+      compressing: { label: 'Compressing...', cls: 'status-uploading' },
       ready: { label: 'Ready', cls: '' },
       uploading: { label: 'Uploading', cls: 'status-uploading' },
       saving: { label: 'Saving...', cls: 'status-uploading' },
@@ -1254,21 +1326,68 @@
             : item.status === 'done'
               ? 'is-done'
               : '';
-        const disabledSeo = item.status === 'uploading' || item.status === 'saving' || item.status === 'done' || item.status === 'invalid';
+        const disabledSeo =
+          item.status === 'compressing' ||
+          item.status === 'uploading' ||
+          item.status === 'saving' ||
+          item.status === 'done' ||
+          item.status === 'invalid';
         const autoTitlePlaceholder = humanizePosterFilename(item.file.name);
+
+        const activePreviewSrc =
+          item.compressedPreviewUrl && item.previewMode !== 'original'
+            ? item.compressedPreviewUrl
+            : item.originalPreviewUrl || item.previewUrl;
+
+        const comp = item.compression;
+        let compStatsHtml = '';
+        if (item.status === 'compressing') {
+          compStatsHtml = `<div class="compression-stats-box"><i class="fa-solid fa-spinner fa-spin"></i> Optimizing to &le; 1 MB WebP...</div>`;
+        } else if (comp && comp.compressed) {
+          const qPct = comp.quality ? ` • Q${Math.round(comp.quality * 100)}` : '';
+          compStatsHtml = `
+            <div class="compression-stats-box">
+              <div class="compression-stats-row">
+                <span>${formatBytes(comp.originalSize)} &rarr; <strong>${formatBytes(comp.compressedSize)}</strong></span>
+                <span class="compression-pill">-${comp.savedPercent}%</span>
+              </div>
+              <div>WebP${qPct} &bull; ${comp.width}&times;${comp.height}px</div>
+            </div>`;
+        } else if (comp && comp.fallbackToOriginal) {
+          compStatsHtml = `
+            <div class="compression-stats-box is-warn">
+              Compression skipped (${escapeHtml(comp.error || 'fallback')}) — original image preserved (${formatBytes(item.originalSize)}).
+            </div>`;
+        } else if (comp && comp.skippedReason === 'already_under_limit') {
+          compStatsHtml = `
+            <div class="compression-stats-box is-skipped">
+              Original kept (${formatBytes(item.originalSize)} &le; 1 MB — no compression needed)
+            </div>`;
+        }
+
+        const compareToggleHtml =
+          item.compressedPreviewUrl && item.originalPreviewUrl
+            ? `<div class="upload-preview-toggle" role="group" aria-label="Preview comparison">
+                 <button type="button" class="preview-toggle-btn js-preview-mode ${item.previewMode !== 'original' ? 'active' : ''}" data-uid="${escapeHtml(item.uid)}" data-mode="compressed">Compressed</button>
+                 <button type="button" class="preview-toggle-btn js-preview-mode ${item.previewMode === 'original' ? 'active' : ''}" data-uid="${escapeHtml(item.uid)}" data-mode="original">Original</button>
+               </div>`
+            : '';
+
         return `
       <div class="upload-queue-card ${cardCls}" data-queue-uid="${escapeHtml(item.uid)}">
         <div class="upload-preview-stage">
           ${
-            item.previewUrl
-              ? `<img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.seoAlt || autoTitlePlaceholder)}">`
+            activePreviewSrc
+              ? `<img src="${escapeHtml(activePreviewSrc)}" alt="${escapeHtml(item.seoAlt || autoTitlePlaceholder)}">`
               : `<div class="thumb-placeholder"><i class="fa-solid fa-file-image"></i><span>No preview</span></div>`
           }
           <span class="upload-queue-badge ${st.cls}">${escapeHtml(badgeText)}</span>
+          ${compareToggleHtml}
         </div>
         <div class="upload-queue-body">
           <div class="upload-queue-name" title="${escapeHtml(item.file.name)}">${escapeHtml(item.file.name)}</div>
-          <div class="upload-queue-meta">${formatBytes(item.file.size)} &bull; ${escapeHtml(dimsText)}</div>
+          <div class="upload-queue-meta">${formatBytes((item.uploadFile || item.file).size)} &bull; ${escapeHtml(dimsText)}</div>
+          ${compStatsHtml}
           <div class="upload-progress-track">
             <div class="upload-progress-bar ${item.status === 'failed' || item.status === 'invalid' ? 'is-error' : ''}" style="width: ${item.progress}%;"></div>
           </div>
@@ -1293,7 +1412,7 @@
                   : ''
               }
             </div>
-            <button type="button" class="btn btn-outline btn-xs js-queue-remove" data-uid="${escapeHtml(item.uid)}" ${item.status === 'uploading' || item.status === 'saving' ? 'disabled' : ''}>
+            <button type="button" class="btn btn-outline btn-xs js-queue-remove" data-uid="${escapeHtml(item.uid)}" ${item.status === 'compressing' || item.status === 'uploading' || item.status === 'saving' ? 'disabled' : ''}>
               <i class="fa-solid fa-xmark"></i> Remove
             </button>
           </div>
@@ -1302,6 +1421,15 @@
       })
       .join('');
 
+    grid.querySelectorAll('.js-preview-mode').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const entry = state.posterQueue.find((i) => i.uid === btn.dataset.uid);
+        if (entry) {
+          entry.previewMode = btn.dataset.mode;
+          renderPosterQueue();
+        }
+      })
+    );
     grid.querySelectorAll('.js-q-seo').forEach((inp) =>
       inp.addEventListener('input', () => {
         const entry = state.posterQueue.find((i) => i.uid === inp.dataset.uid);
@@ -1324,18 +1452,25 @@
     updateOverallUploadProgress();
   }
 
+  function revokeQueueItemUrls(item) {
+    if (!item) return;
+    if (item.originalPreviewUrl) URL.revokeObjectURL(item.originalPreviewUrl);
+    if (item.compressedPreviewUrl) URL.revokeObjectURL(item.compressedPreviewUrl);
+    if (item.previewUrl && item.previewUrl !== item.originalPreviewUrl && item.previewUrl !== item.compressedPreviewUrl) {
+      URL.revokeObjectURL(item.previewUrl);
+    }
+  }
+
   function removePosterQueueItem(uid) {
     const idx = state.posterQueue.findIndex((i) => i.uid === uid);
     if (idx < 0) return;
     const [removed] = state.posterQueue.splice(idx, 1);
-    if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+    revokeQueueItemUrls(removed);
     renderPosterQueue();
   }
 
   function clearPosterQueue() {
-    state.posterQueue.forEach((item) => {
-      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    });
+    state.posterQueue.forEach(revokeQueueItemUrls);
     state.posterQueue = [];
     renderPosterQueue();
   }
@@ -1354,19 +1489,30 @@
     }
 
     const maxBytes = state.uploadConfig?.max_file_size_bytes || DEFAULT_MAX_UPLOAD_BYTES;
-    let invalidAdded = 0;
-
     const defaultCat = (document.getElementById('poster-default-category')?.value || '').trim() || 'Poster Design';
+    let invalidAdded = 0;
+    const toProcess = [];
 
     for (const file of files) {
       const uid = `pq-${++queueSeq}-${Date.now()}`;
       const validationErr = validateClientImageFile(file, maxBytes);
-      const previewUrl = !validationErr ? URL.createObjectURL(file) : null;
+      const originalPreviewUrl = !validationErr ? URL.createObjectURL(file) : null;
+      const needsCompression =
+        !validationErr &&
+        window.PortfolioImageCompressor &&
+        file.size > window.PortfolioImageCompressor.ONE_MB &&
+        (document.getElementById('poster-auto-optimize')?.checked ?? true);
 
       const entry = {
         uid,
         file,
-        previewUrl,
+        uploadFile: file,
+        originalSize: file.size,
+        previewUrl: originalPreviewUrl,
+        originalPreviewUrl,
+        compressedPreviewUrl: null,
+        previewMode: 'compressed',
+        compression: null,
         width: null,
         height: null,
         seoTitle: '',
@@ -1374,33 +1520,56 @@
         seoAlt: '',
         seoDescription: '',
         isPublished: true,
-        status: validationErr ? 'invalid' : 'ready',
+        status: validationErr ? 'invalid' : needsCompression ? 'compressing' : 'ready',
         progress: 0,
         error: validationErr || '',
       };
 
       if (validationErr) invalidAdded += 1;
       state.posterQueue.push(entry);
+      if (!validationErr) toProcess.push(entry);
+    }
 
-      if (previewUrl) {
-        readImageDimensions(previewUrl).then((dims) => {
-          entry.width = dims.width;
-          entry.height = dims.height;
-          renderPosterQueue();
-        });
+    renderPosterQueue();
+
+    // Run automatic compression (> 1 MB -> <= 1 MB WebP) and dimension detection before upload
+    for (const entry of toProcess) {
+      const result = await compressPosterWithEngine(entry.file, entry.seoTitle || humanizePosterFilename(entry.file.name));
+      // Entry may have been removed from queue while compressing
+      if (!state.posterQueue.includes(entry)) continue;
+
+      entry.compression = result;
+      entry.uploadFile = result.file || entry.file;
+      entry.width = result.width || entry.width;
+      entry.height = result.height || entry.height;
+
+      if (result.compressed && result.file) {
+        entry.compressedPreviewUrl = URL.createObjectURL(result.file);
+        entry.previewMode = 'compressed';
+      } else if (!entry.width && entry.originalPreviewUrl) {
+        const dims = await readImageDimensions(entry.originalPreviewUrl);
+        entry.width = dims.width;
+        entry.height = dims.height;
       }
+
+      if (entry.status === 'compressing') {
+        entry.status = 'ready';
+      }
+      renderPosterQueue();
     }
 
     if (invalidAdded > 0) {
       setPosterBanner(
-        `${invalidAdded} file(s) could not be queued because of file type or size limits. Check the red error messages below.`,
+        `${invalidAdded} file(s) could not be queued because of file type or size limits. Check the error messages below.`,
         true
       );
     } else {
-      setPosterBanner(
-        `${files.length} poster(s) ready for preview. Click "Upload Posters" to publish them directly to cloud storage.`,
-        false
-      );
+      const compressedCount = toProcess.filter((e) => e.compression?.compressed).length;
+      const summaryNote =
+        compressedCount > 0
+          ? `${compressedCount} large poster(s) compressed to ≤ 1 MB WebP. Compare Original vs Compressed previews below, then click "Upload Posters".`
+          : `${files.length} poster(s) ready for preview. Click "Upload Posters" to publish them directly.`;
+      setPosterBanner(summaryNote, false);
     }
 
     renderPosterQueue();
@@ -1418,7 +1587,21 @@
       const seoAlt = (item.seoAlt || '').trim();
       const seoDescription = (item.seoDescription || '').trim();
 
-      const uploadFile = await maybeOptimizePosterFile(item.file, seoTitle || humanizePosterFilename(item.file.name));
+      // Use pre-compressed <= 1 MB WebP file (or compress now if toggled on after queueing)
+      let uploadFile = item.uploadFile || item.file;
+      if (
+        !item.compression &&
+        window.PortfolioImageCompressor &&
+        uploadFile.size > window.PortfolioImageCompressor.ONE_MB &&
+        (document.getElementById('poster-auto-optimize')?.checked ?? true)
+      ) {
+        const res = await compressPosterWithEngine(uploadFile, seoTitle || humanizePosterFilename(uploadFile.name));
+        item.compression = res;
+        uploadFile = res.file || uploadFile;
+        item.uploadFile = uploadFile;
+        if (res.width) item.width = res.width;
+        if (res.height) item.height = res.height;
+      }
 
       const directRes = await uploadFileToVercelBlob(uploadFile, {
         folder: 'graphic_gallery',
@@ -1735,20 +1918,35 @@
     if (progressWrap) progressWrap.classList.remove('hidden');
 
     let succeeded = 0;
+    let compressedCount = 0;
+    let totalSavedBytes = 0;
     const errors = [];
 
     for (let i = 0; i < files.length; i += 1) {
-      const file = files[i];
-      const setPct = (pct) => {
+      const rawFile = files[i];
+      const setPct = (pct, customText = '') => {
         const overall = Math.round(((i + pct / 100) / files.length) * 100);
-        if (progressLabel) progressLabel.textContent = `Uploading ${file.name} (${i + 1}/${files.length})...`;
+        if (progressLabel) {
+          progressLabel.textContent = customText || `Uploading ${rawFile.name} (${i + 1}/${files.length})...`;
+        }
         if (progressPct) progressPct.textContent = `${overall}%`;
         if (progressBar) progressBar.style.width = `${overall}%`;
       };
 
       try {
-        setPct(5);
-        const directRes = await uploadFileToVercelBlob(file, { folder, onProgress: setPct });
+        let uploadFile = rawFile;
+        const compressor = window.PortfolioImageCompressor;
+        if (compressor && rawFile.size > compressor.ONE_MB) {
+          setPct(3, `Compressing ${rawFile.name} (${formatBytes(rawFile.size)}) to ≤ 1 MB WebP...`);
+          const compRes = await compressor.compressImageFile(rawFile);
+          uploadFile = compRes.file || rawFile;
+          if (compRes.compressed) {
+            compressedCount += 1;
+            totalSavedBytes += compRes.savedBytes || 0;
+          }
+        }
+        setPct(8, `Uploading ${uploadFile.name} (${formatBytes(uploadFile.size)})...`);
+        const directRes = await uploadFileToVercelBlob(uploadFile, { folder, onProgress: (pct) => setPct(pct) });
         if (directRes.mode === 'vercel_blob' && directRes.blob?.url) {
           await apiFetch('/admin/media/register-blob/', {
             method: 'POST',
@@ -1757,12 +1955,12 @@
         } else {
           const formData = new FormData();
           formData.append('folder', folder);
-          formData.append('files', file);
-          await xhrUploadFormData('/admin/media/', formData, setPct);
+          formData.append('files', uploadFile);
+          await xhrUploadFormData('/admin/media/', formData, (pct) => setPct(pct));
         }
         succeeded += 1;
       } catch (err) {
-        errors.push(`${file.name}: ${err.message}`);
+        errors.push(`${rawFile.name}: ${err.message}`);
       }
     }
 
@@ -1774,10 +1972,11 @@
       await loadMediaLibrary();
       loadDashboard();
     }
+    const savedNote = compressedCount > 0 ? ` (${compressedCount} compressed, saved ${formatBytes(totalSavedBytes)})` : '';
     if (errors.length === 0) {
-      showToast(`Uploaded ${succeeded} image(s) successfully.`);
+      showToast(`Uploaded ${succeeded} image(s) successfully${savedNote}.`);
     } else if (succeeded > 0) {
-      showToast(`Uploaded ${succeeded} image(s), ${errors.length} failed: ${errors[0]}`, true);
+      showToast(`Uploaded ${succeeded} image(s)${savedNote}, ${errors.length} failed: ${errors[0]}`, true);
     } else {
       showToast(errors[0] || 'Media upload failed.', true);
     }

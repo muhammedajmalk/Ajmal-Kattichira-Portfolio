@@ -1345,6 +1345,116 @@ h1, h2, h3, h4, strong {
   color: var(--text-muted);
   line-height: 1.45;
 }
+
+/* Intelligent Compression Preview & Stats (Compact, Retro Organic Theme) */
+.upload-preview-toggle {
+  position: absolute;
+  bottom: 0.45rem;
+  right: 0.45rem;
+  display: inline-flex;
+  background-color: rgba(9, 39, 20, 0.86);
+  border: 1px solid var(--surface);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.preview-toggle-btn {
+  border: none;
+  background: transparent;
+  color: var(--surface);
+  font-family: var(--font-code);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.preview-toggle-btn.active {
+  background-color: var(--accent);
+  color: var(--navbar);
+}
+
+.compression-stats-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.42rem 0.55rem;
+  border-radius: 6px;
+  background-color: rgba(165, 201, 74, 0.18);
+  border: 1px solid rgba(9, 39, 20, 0.22);
+  font-size: 0.72rem;
+  font-family: var(--font-code);
+  color: var(--navbar);
+}
+
+.compression-stats-box.is-skipped {
+  background-color: var(--surface-parchment);
+  color: var(--text-muted);
+}
+
+.compression-stats-box.is-warn {
+  background-color: rgba(217, 106, 59, 0.14);
+  border-color: var(--accent-secondary);
+  color: #7c2d12;
+}
+
+.compression-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.compression-pill {
+  display: inline-block;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  background-color: var(--background);
+  color: var(--surface);
+  font-weight: 700;
+  font-size: 0.68rem;
+}
+
+.thumb-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  margin-top: 0.5rem;
+}
+
+.thumb-compare-pane {
+  border: 1.5px solid var(--navbar);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background-color: var(--surface-parchment);
+}
+
+.thumb-compare-pane img {
+  width: 100%;
+  max-height: 140px;
+  object-fit: contain;
+  display: block;
+}
+
+.thumb-compare-label {
+  padding: 0.25rem 0.45rem;
+  font-size: 0.68rem;
+  font-family: var(--font-code);
+  font-weight: 700;
+  background-color: var(--navbar);
+  color: var(--surface);
+  display: flex;
+  justify-content: space-between;
+}
+
+.single-preview.is-wide {
+  max-width: 100%;
+  border: none;
+  overflow: visible;
+}
 .upload-dropzone input[type="file"] {
   position: absolute;
   inset: 0;
