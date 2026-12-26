@@ -3,18 +3,20 @@ from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
+from django.db import connection
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.html import escape as html_escape
 from PIL import Image
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .auth import IsPortfolioAdmin, extract_session_token
+from .bootstrap import REQUIRED_PORTFOLIO_TABLES, get_bootstrap_error
 from .models import (
     ActivityLog,
     Admin,
@@ -77,6 +79,24 @@ def parse_bool_field(value, default: bool = True) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+class PermanentDatabaseRequiredError(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = (
+        'Permanent PostgreSQL database (DATABASE_URL) is not configured on this deployment. '
+        'Refusing to write to temporary serverless storage.'
+    )
+    default_code = 'permanent_database_required'
+
+
+def require_persistent_database_in_production() -> None:
+    """
+    Blocks write operations on Vercel when DATABASE_URL is missing (ephemeral /tmp SQLite),
+    so production data is never silently written to temporary storage.
+    """
+    if getattr(settings, 'IS_VERCEL', False) and getattr(settings, 'IS_EPHEMERAL_DB', False):
+        raise PermanentDatabaseRequiredError()
 
 
 def parse_int_field(value, default: int = 0) -> int:
@@ -239,6 +259,93 @@ def media_file_view(request, filepath: str):
         raise Http404('Media file not found')
     content_type, _ = mimetypes.guess_type(str(target))
     return FileResponse(open(target, 'rb'), content_type=content_type or 'application/octet-stream')
+
+
+# =============================================================================
+# DATABASE & STORAGE HEALTH CHECK (No secrets exposed)
+# =============================================================================
+
+class HealthCheckView(APIView):
+    """Verifies live PostgreSQL/database connectivity, required tables, and Blob storage readiness."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        db_cfg = settings.DATABASES.get('default', {})
+        engine = str(db_cfg.get('ENGINE', ''))
+        is_postgres = 'postgresql' in engine or 'postgis' in engine
+        is_ephemeral = bool(getattr(settings, 'IS_EPHEMERAL_DB', False))
+        has_database_url = bool(getattr(settings, 'DATABASE_URL', '').strip())
+        db_config_error = str(getattr(settings, 'DATABASE_CONFIG_ERROR', '') or '')
+        has_blob = bool(getattr(settings, 'BLOB_READ_WRITE_TOKEN', '').strip())
+
+        db_connected = False
+        db_error = None
+        existing_tables: set[str] = set()
+        missing_tables: list[str] = sorted(REQUIRED_PORTFOLIO_TABLES)
+        seo_columns_ready = False
+        counts = {}
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT 1;')
+                cursor.fetchone()
+            db_connected = True
+            existing_tables = set(connection.introspection.table_names())
+            missing_tables = sorted(REQUIRED_PORTFOLIO_TABLES - existing_tables)
+            if 'portfolio_graphic_design' in existing_tables and 'portfolio_site_settings' in existing_tables:
+                with connection.cursor() as cursor:
+                    gfx_cols = {
+                        c.name
+                        for c in connection.introspection.get_table_description(cursor, 'portfolio_graphic_design')
+                    }
+                    site_cols = {
+                        c.name
+                        for c in connection.introspection.get_table_description(cursor, 'portfolio_site_settings')
+                    }
+                seo_columns_ready = (
+                    {'slug', 'seo_description', 'alt_text', 'image_width', 'image_height'}.issubset(gfx_cols)
+                    and 'google_site_verification' in site_cols
+                )
+            if not missing_tables and seo_columns_ready:
+                counts = {
+                    'admins': Admin.objects.count(),
+                    'website_projects': WebsiteProject.objects.count(),
+                    'graphic_designs': GraphicDesign.objects.count(),
+                    'contact_inquiries': ContactInquiry.objects.count(),
+                }
+        except Exception as exc:
+            from .bootstrap import _classify_db_hint, _sanitize_error_message
+            db_error = {
+                'error_type': type(exc).__name__,
+                'detail': _sanitize_error_message(exc),
+                'hint': _classify_db_hint(exc),
+            }
+
+        bootstrap_error = get_bootstrap_error()
+        is_permanent_db = bool(is_postgres and not is_ephemeral and db_connected)
+        tables_ready = bool(db_connected and not missing_tables and seo_columns_ready)
+        overall_ok = bool(db_connected and tables_ready and (not getattr(settings, 'IS_VERCEL', False) or is_permanent_db))
+
+        return Response(
+            {
+                'ok': overall_ok,
+                'database_url_configured': has_database_url,
+                'database_config_error': db_config_error or None,
+                'database_engine': 'postgresql' if is_postgres else 'sqlite',
+                'database_connected': db_connected,
+                'is_permanent_db': is_permanent_db,
+                'is_ephemeral_db': is_ephemeral,
+                'tables_ready': tables_ready,
+                'missing_tables': missing_tables,
+                'seo_columns_ready': seo_columns_ready,
+                'has_blob_storage': has_blob,
+                'counts': counts,
+                'bootstrap_error': bootstrap_error,
+                'db_error': db_error,
+            },
+            status=status.HTTP_200_OK if db_connected else status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
 
 # =============================================================================
@@ -471,6 +578,7 @@ class WebsiteProjectListCreateView(APIView):
         return Response({'projects': serializer.data, 'count': len(serializer.data)})
 
     def post(self, request):
+        require_persistent_database_in_production()
         data = request.data.copy()
 
         # Handle thumbnail upload if provided (multipart file or pre-uploaded Blob URL)
@@ -521,6 +629,7 @@ class WebsiteProjectDetailView(APIView):
         return Response(WebsiteProjectSerializer(project).data)
 
     def _update(self, request, pk: int, partial: bool):
+        require_persistent_database_in_production()
         project = get_object_or_404(WebsiteProject, pk=pk)
         old_thumbnail = project.thumbnail
         data = request.data.copy()
@@ -566,6 +675,7 @@ class WebsiteProjectDetailView(APIView):
         return self._update(request, pk, partial=True)
 
     def delete(self, request, pk: int):
+        require_persistent_database_in_production()
         project = get_object_or_404(WebsiteProject, pk=pk)
         title = project.title
         old_thumbnail = project.thumbnail
@@ -612,6 +722,7 @@ class GraphicDesignListCreateView(APIView):
         return Response({'designs': serializer.data, 'count': len(serializer.data)})
 
     def post(self, request):
+        require_persistent_database_in_production()
         data = request.data.copy()
 
         cover_file = request.FILES.get('cover_image_file') or request.FILES.get('cover_image')
@@ -674,6 +785,7 @@ class GraphicDesignDetailView(APIView):
         return Response(GraphicDesignSerializer(design).data)
 
     def _update(self, request, pk: int, partial: bool):
+        require_persistent_database_in_production()
         design = get_object_or_404(GraphicDesign.objects.prefetch_related('gallery_images'), pk=pk)
         old_cover = design.cover_image
         data = request.data.copy()
@@ -725,6 +837,7 @@ class GraphicDesignDetailView(APIView):
         return self._update(request, pk, partial=True)
 
     def delete(self, request, pk: int):
+        require_persistent_database_in_production()
         design = get_object_or_404(GraphicDesign.objects.prefetch_related('gallery_images'), pk=pk)
         title = design.title
         paths_to_remove = [img.image_path for img in design.gallery_images.all()]
@@ -987,6 +1100,7 @@ class GraphicDesignRegisterBlobView(APIView):
     permission_classes = [IsPortfolioAdmin]
 
     def post(self, request):
+        require_persistent_database_in_production()
         raw_items = request.data.get('items')
         if raw_items is None:
             raw_items = [request.data]
@@ -1098,6 +1212,7 @@ class GraphicDesignBulkUploadView(APIView):
     permission_classes = [IsPortfolioAdmin]
 
     def post(self, request):
+        require_persistent_database_in_production()
         files = (
             request.FILES.getlist('images')
             + request.FILES.getlist('posters')
@@ -1332,6 +1447,7 @@ class SiteSettingsView(APIView):
         return Response(SiteSettingsSerializer(settings_obj).data)
 
     def put(self, request):
+        require_persistent_database_in_production()
         settings_obj = SiteSettings.get_solo()
         serializer = SiteSettingsSerializer(settings_obj, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)

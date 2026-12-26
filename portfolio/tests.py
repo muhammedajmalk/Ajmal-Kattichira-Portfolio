@@ -765,3 +765,44 @@ class PortfolioBackendAPITests(TestCase):
             misc = self.client.post('/api/admin/blob-upload-auth/', {'folder': 'graphic_gallery'}, format='json')
             self.assertEqual(misc.status_code, 200)
             self.assertEqual(misc.json()['mode'], 'misconfigured')
+
+    def test_health_endpoint_postgres_option_sanitization_and_ephemeral_write_guard(self):
+        import dj_database_url
+        from backend.settings import _ALLOWED_LIBPQ_OPTIONS
+
+        # 1. /api/health/ confirms live DB connection and all 8 required portfolio tables + SEO columns
+        health = self.public_client.get('/api/health/')
+        self.assertEqual(health.status_code, 200)
+        hdata = health.json()
+        self.assertTrue(hdata['database_connected'])
+        self.assertTrue(hdata['tables_ready'])
+        self.assertTrue(hdata['seo_columns_ready'])
+        self.assertEqual(hdata['missing_tables'], [])
+
+        # 2. Supabase/Prisma pooler query params (pgbouncer, supa, connection_limit) are stripped safely
+        parsed = dj_database_url.parse(
+            'postgresql://postgres.ref:pass@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true&supa=base-pooler.x&connection_limit=1&sslmode=require',
+            ssl_require=True,
+        )
+        clean_opts = {k: v for k, v in (parsed.get('OPTIONS') or {}).items() if k in _ALLOWED_LIBPQ_OPTIONS}
+        self.assertEqual(clean_opts, {'sslmode': 'require'})
+
+        # 3. On Vercel without DATABASE_URL (IS_EPHEMERAL_DB=True), writes refuse temporary /tmp storage (503)
+        self.login_admin()
+        with override_settings(IS_VERCEL=True, IS_EPHEMERAL_DB=True):
+            blocked_poster = self.client.post(
+                '/api/graphic-designs/register-blob/',
+                {
+                    'url': 'https://abc123.public.blob.vercel-storage.com/uploads/graphic_designs/gallery/x.webp',
+                    'title': 'Blocked Ephemeral Poster',
+                },
+                format='json',
+            )
+            self.assertEqual(blocked_poster.status_code, 503)
+
+            blocked_site = self.client.post(
+                '/api/website-projects/',
+                {'title': 'Blocked Site', 'description': 'Should refuse ephemeral /tmp storage.'},
+                format='json',
+            )
+            self.assertEqual(blocked_site.status_code, 503)

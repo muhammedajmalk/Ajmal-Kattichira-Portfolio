@@ -3,6 +3,9 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    # Health & Database Verification
+    path('health/', views.HealthCheckView.as_view(), name='api-health'),
+
     # Admin Auth & Dashboard
     path('admin/status/', views.AdminStatusView.as_view(), name='api-admin-status'),
     path('admin/setup/', views.AdminInitialSetupView.as_view(), name='api-admin-setup'),

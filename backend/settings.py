@@ -131,29 +131,65 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 ASGI_APPLICATION = 'backend.asgi.application'
 
 # Database:
-# 1. PostgreSQL whenever DATABASE_URL or POSTGRES_URL is set (persistent production DB)
-# 2. Writable /tmp/portfolio.sqlite3 on Vercel when no external DB is linked yet
-# 3. Local BASE_DIR/db.sqlite3 for localhost development
+# 1. PostgreSQL whenever DATABASE_URL / SUPABASE_DB_URL / POSTGRES_URL / POSTGRES_PRISMA_URL is set
+# 2. Local BASE_DIR/db.sqlite3 for localhost development
+# 3. Read-only fallback /tmp/portfolio.sqlite3 on Vercel ONLY when no external DB is linked yet
+#    (production write endpoints refuse ephemeral storage until DATABASE_URL is configured).
 DATABASE_URL = (
-    os.environ.get('DATABASE_URL', '').strip()
-    or os.environ.get('SUPABASE_DB_URL', '').strip()
-    or os.environ.get('POSTGRES_URL', '').strip()
-    or os.environ.get('POSTGRES_PRISMA_URL', '').strip()
+    os.environ.get('DATABASE_URL', '').strip().strip('"').strip("'")
+    or os.environ.get('SUPABASE_DB_URL', '').strip().strip('"').strip("'")
+    or os.environ.get('POSTGRES_URL', '').strip().strip('"').strip("'")
+    or os.environ.get('POSTGRES_PRISMA_URL', '').strip().strip('"').strip("'")
+    or os.environ.get('POSTGRES_URL_NON_POOLING', '').strip().strip('"').strip("'")
 )
+
+# Valid libpq / psycopg2 connection options (strips Supabase/Prisma params like pgbouncer, supa, connection_limit)
+_ALLOWED_LIBPQ_OPTIONS = {
+    'sslmode',
+    'sslrootcert',
+    'sslcert',
+    'sslkey',
+    'connect_timeout',
+    'application_name',
+    'keepalives',
+    'keepalives_idle',
+    'keepalives_interval',
+    'keepalives_count',
+    'target_session_attrs',
+    'options',
+}
+
 IS_EPHEMERAL_DB = False
+DATABASE_CONFIG_ERROR = ''
 if DATABASE_URL:
-    _lower_db = DATABASE_URL.lower()
-    _is_local_pg = any(h in _lower_db for h in ('@localhost', '@127.0.0.1'))
-    _ssl_required = (not _is_local_pg) and ('sslmode=disable' not in _lower_db)
-    _pg_config = dj_database_url.parse(
-        DATABASE_URL,
-        conn_max_age=0 if IS_VERCEL else 60,
-        ssl_require=_ssl_required,
-    )
-    # Required for Supabase PgBouncer transaction pooler (port 6543) & serverless stability
-    _pg_config['DISABLE_SERVER_SIDE_CURSORS'] = True
-    _pg_config['CONN_HEALTH_CHECKS'] = True
-    DATABASES = {'default': _pg_config}
+    try:
+        _lower_db = DATABASE_URL.lower()
+        _is_local_pg = any(h in _lower_db for h in ('@localhost', '@127.0.0.1'))
+        _ssl_required = (not _is_local_pg) and ('sslmode=disable' not in _lower_db)
+        _pg_config = dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=0 if IS_VERCEL else 60,
+            ssl_require=_ssl_required,
+        )
+        _raw_opts = dict(_pg_config.get('OPTIONS') or {})
+        _clean_opts = {k: v for k, v in _raw_opts.items() if k in _ALLOWED_LIBPQ_OPTIONS}
+        if _ssl_required:
+            _clean_opts.setdefault('sslmode', 'require')
+        _clean_opts.setdefault('connect_timeout', 10)
+        _pg_config['OPTIONS'] = _clean_opts
+        # Required for Supabase PgBouncer transaction pooler (port 6543) & serverless stability
+        _pg_config['DISABLE_SERVER_SIDE_CURSORS'] = True
+        _pg_config['CONN_HEALTH_CHECKS'] = True
+        DATABASES = {'default': _pg_config}
+    except Exception as _db_exc:
+        DATABASE_CONFIG_ERROR = f'{type(_db_exc).__name__}: Invalid DATABASE_URL format'
+        IS_EPHEMERAL_DB = True
+        DATABASES = {
+            'default': {
+                'ENGINE': 'django.db.backends.sqlite3',
+                'NAME': Path('/tmp/portfolio.sqlite3') if IS_VERCEL else (BASE_DIR / 'db.sqlite3'),
+            }
+        }
 elif IS_VERCEL:
     IS_EPHEMERAL_DB = True
     DATABASES = {

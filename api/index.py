@@ -1,6 +1,6 @@
 """
 Vercel Python Serverless WSGI entrypoint for Ajmal Kattichira Portfolio Backend.
-Handles /api/*, /admin, /admin/*, /admin-assets/*, /media/*, and /django-admin/*.
+Handles /api/*, /admin, /admin/*, /admin-assets/*, /media/*, /posters/*, /sitemap.xml, and /django-admin/*.
 """
 import os
 import sys
@@ -20,7 +20,8 @@ from portfolio.bootstrap import ensure_serverless_ready  # noqa: E402
 
 
 def application(environ, start_response):
-    ensure_serverless_ready()
+    # Non-fatal cold-start bootstrap so /api/health/ can report exact DB diagnostics cleanly
+    ensure_serverless_ready(raise_on_error=False)
     return django_app(environ, start_response)
 
 
